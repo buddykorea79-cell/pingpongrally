@@ -862,6 +862,7 @@ export function createDemoBackend(): Backend {
       await idb.delWhere<Participant>('participants', (p) => p.room_id === roomId)
       await idb.delWhere<RosterEntry>('rosters', (p) => p.room_id === roomId)
       await idb.delWhere<PrizeEntry>('prize_entries', (p) => p.room_id === roomId)
+      await idb.delWhere<PrizeDraw>('prize_draws', (p) => p.room_id === roomId)
     },
 
     // ---------- 경품 추첨 ----------
