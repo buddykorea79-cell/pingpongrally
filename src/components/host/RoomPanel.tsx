@@ -71,6 +71,7 @@ export function StatusCard({ room, now, pingCount, surveyCount, onChange }: { ro
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
   const [qrOpen, setQrOpen] = useState(false)
+  const [regBusy, setRegBusy] = useState(false)
   const phase = roomPhase(room, now)
 
   async function start() {
@@ -168,6 +169,19 @@ export function StatusCard({ room, now, pingCount, surveyCount, onChange }: { ro
     )
   }
 
+  const regPrompt = !!room.present.regPrompt
+  async function toggleRegPrompt() {
+    setRegBusy(true)
+    try {
+      onChange(await backend.updateRoom(room.id, { present: { ...room.present, regPrompt: !regPrompt } }))
+      toast.show(regPrompt ? '등록 창을 내렸어요.' : '교육생 화면에 등록 창을 띄웠어요.')
+    } catch (e) {
+      toast.show(errorMessage(e), 'danger')
+    } finally {
+      setRegBusy(false)
+    }
+  }
+
   const total = new Date(room.expires_at!).getTime() - new Date(room.started_at!).getTime()
   const left = new Date(room.expires_at!).getTime() - now
   const canExtend = new Date(room.expires_at!).getTime() < new Date(room.started_at!).getTime() + 48 * 3600_000
@@ -195,6 +209,23 @@ export function StatusCard({ room, now, pingCount, surveyCount, onChange }: { ro
           </button>
         </div>
       </div>
+      {room.registration === 'open' && (
+        <div className="border-t border-line px-5 py-4">
+          <Button
+            block
+            size="sm"
+            variant={regPrompt ? 'primary' : 'secondary'}
+            icon={<UserCheck className="size-4 stroke-[1.5]" />}
+            loading={regBusy}
+            onClick={() => void toggleRegPrompt()}
+          >
+            {regPrompt ? '참석자 등록 띄우는 중 · 내리기' : '참석자 등록'}
+          </Button>
+          <p className="mt-2 text-xs leading-relaxed text-fg-3">
+            {regPrompt ? '아직 등록하지 않은 교육생 화면에 등록 창이 떠 있어요.' : '누르면 입장한 교육생 화면에 바로 등록 창이 떠요. QR·링크를 따로 보내지 않아도 돼요.'}
+          </p>
+        </div>
+      )}
       <div className="border-t border-line p-5">
         <div className="flex items-center justify-between text-[13px]">
           <span className="text-fg-3">남은 시간</span>

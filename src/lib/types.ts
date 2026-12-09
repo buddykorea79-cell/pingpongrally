@@ -18,6 +18,8 @@ export interface PresentState {
   showQr: boolean
   /** 발표 화면에 띄울 설문 문항 */
   surveyShare: { roomSurveyId: string; questionId: string } | null
+  /** 강사가 [참석자 등록]을 누르면 true: 입장한 교육생 화면에 등록 창을 띄운다 */
+  regPrompt?: boolean
 }
 
 export interface Room {
