@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router'
-import { BarChart3, Play, Settings2, UserCheck } from 'lucide-react'
+import { ArrowUpRight, BarChart3, Gift, Play, Settings2, UserCheck } from 'lucide-react'
 import type { Room } from '@/lib/types'
 import { roomPhase } from '@/lib/hooks'
 import { cn } from '@/lib/utils'
@@ -24,6 +24,8 @@ export function RoomHeader({ room, actions, now }: { room: Room; actions?: React
     { to: `/host/rooms/${room.id}/manage`, label: '관리', icon: <Settings2 /> },
     { to: `/host/rooms/${room.id}/attendance`, label: '참석자 명단', icon: <UserCheck />, hidden: room.registration === 'off' },
     { to: `/host/rooms/${room.id}/surveys`, label: '설문 결과', icon: <BarChart3 /> },
+    // 경품 추첨은 [관리]에서 켰을 때만, 새 창에서 연다
+    { to: `/host/rooms/${room.id}/prize`, label: '경품 추첨', icon: <Gift />, hidden: !room.prize_enabled, newWindow: true },
   ].filter((t) => !t.hidden)
   return (
     <div className="border-b border-line bg-bg">
@@ -41,6 +43,9 @@ export function RoomHeader({ room, actions, now }: { room: Room; actions?: React
               key={t.to}
               to={t.to}
               end={t.end}
+              target={t.newWindow ? '_blank' : undefined}
+              rel={t.newWindow ? 'noopener' : undefined}
+              title={t.newWindow ? '새 창에서 열려요' : undefined}
               className={({ isActive }) =>
                 cn(
                   'mr-4 flex h-11 shrink-0 items-center gap-2 border-b text-[13.5px] transition [&_svg]:size-4 [&_svg]:stroke-[1.5]',
@@ -50,6 +55,7 @@ export function RoomHeader({ room, actions, now }: { room: Room; actions?: React
             >
               {t.icon}
               {t.label}
+              {t.newWindow && <ArrowUpRight className="-ml-1 !size-3.5 opacity-60" />}
             </NavLink>
           ))}
         </div>

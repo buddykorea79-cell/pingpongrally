@@ -2,11 +2,16 @@ import type {
   Attachment,
   ConnectionState,
   CreateRoomInput,
+  NewPrizeDraw,
   Participant,
   PingSet,
   PingSetItem,
   PollResults,
   PollVote,
+  PrizeDraw,
+  PrizeEntry,
+  PrizeEntryInput,
+  PrizeLookup,
   RallyNode,
   ReactionCounts,
   ReactionKind,
@@ -46,7 +51,17 @@ export type NodePatch = Partial<Pick<RallyNode, 'content' | 'attachments' | 'met
 export type RoomPatch = Partial<
   Pick<
     Room,
-    'title' | 'registration' | 'collect_phone' | 'controller_name' | 'contact' | 'phone_purpose' | 'active_ping_id' | 'present'
+    | 'title'
+    | 'registration'
+    | 'collect_phone'
+    | 'controller_name'
+    | 'contact'
+    | 'phone_purpose'
+    | 'active_ping_id'
+    | 'present'
+    | 'prize_enabled'
+    | 'prize_entry'
+    | 'prize_collect_org'
   >
 >
 
@@ -98,6 +113,21 @@ export interface Backend {
   replaceRoster(roomId: string, rows: Omit<RosterEntry, 'id' | 'room_id'>[]): Promise<RosterEntry[]>
   listRoster(roomId: string): Promise<RosterEntry[]>
   purgePiiNow(roomId: string): Promise<void>
+
+  // ---------- 경품 추첨 ----------
+  /** 응모 링크(/p/:token) */
+  lookupPrize(token: string): Promise<PrizeLookup | null>
+  enterPrize(token: string, input: PrizeEntryInput): Promise<PrizeEntry>
+  getMyPrizeEntry(roomId: string): Promise<PrizeEntry | null>
+  deleteMyPrizeEntry(roomId: string): Promise<void>
+  /** 강사: 응모자 명단 */
+  listPrizeEntries(roomId: string): Promise<PrizeEntry[]>
+  deletePrizeEntry(entryId: string): Promise<void>
+  /** 강사: 추첨 차수 기록 */
+  listPrizeDraws(roomId: string): Promise<PrizeDraw[]>
+  createPrizeDraw(draw: NewPrizeDraw): Promise<PrizeDraw>
+  updatePrizeDraw(id: string, patch: Pick<PrizeDraw, 'winners'>): Promise<PrizeDraw>
+  deletePrizeDraw(id: string): Promise<void>
 
   // ---------- 핑·퐁·리플 ----------
   listNodes(roomId: string, since?: string | null): Promise<RallyNode[]>

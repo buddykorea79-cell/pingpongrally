@@ -10,6 +10,10 @@ import type {
   PingSetItem,
   PollResults,
   PollVote,
+  PrizeDraw,
+  PrizeEntry,
+  PrizeLookup,
+  PrizeEntryInput,
   RallyNode,
   RegistrationInput,
   RegistrationLookup,
@@ -29,7 +33,7 @@ import type {
   ReactionKind,
 } from '../../types'
 import { AppError } from '../../errors'
-import { normalizeCode, randomCode, uuid } from '../../utils'
+import { normalizeCode, PRIZE_PHONE_RE, randomCode, uuid } from '../../utils'
 import { MEMBER_COLORS } from '../../nickname'
 import { idb } from './idb'
 import { ensureSeed } from './seed'
@@ -55,10 +59,10 @@ const now = () => new Date().toISOString()
 const plus = (iso: string | Date, ms: number) => new Date(new Date(iso).getTime() + ms).toISOString()
 
 // ---------------------------------------------------------------------------
-// 세션: /j/·/r/·/reg/ 경로는 탭별 교육생, 나머지는 강사 세션을 쓴다.
+// 세션: /j/·/r/·/reg/·/p/ 경로는 탭별 교육생, 나머지는 강사 세션을 쓴다.
 // ---------------------------------------------------------------------------
 function isGuestContext() {
-  return /^\/(j|r|reg)(\/|$)/.test(location.pathname)
+  return /^\/(j|r|reg|p)(\/|$)/.test(location.pathname)
 }
 
 /** 데모 강사 계정: 같은 이메일이면 같은 계정(가입 겸용 로그인 흉내) */
@@ -133,13 +137,28 @@ function emit(e: Envelope) {
 // ---------------------------------------------------------------------------
 async function getRoomRaw(id: string): Promise<Room | undefined> {
   const r = await idb.get<Room & { id: string }>('rooms', id)
-  return r ? refreshExpiry(r) : undefined
+  return r ? refreshExpiry(await withPrizeDefaults(r)) : undefined
+}
+
+/** 경품 추첨 기능 이전에 만든 데모 강의실에 기본값을 채운다 */
+async function withPrizeDefaults(r: Room): Promise<Room> {
+  if (r.prize_token && r.prize_enabled !== undefined) return r
+  const next: Room = { ...r, prize_enabled: r.prize_enabled ?? r.prize_entry === 'open', prize_token: r.prize_token || newRegToken(), prize_entry: r.prize_entry ?? 'off', prize_collect_org: r.prize_collect_org ?? true }
+  await idb.put('rooms', next)
+  return next
 }
 
 /** 만료 시각이 지난 강의실을 종료 상태로(서버의 close_expired_rooms) */
 async function refreshExpiry(r: Room): Promise<Room> {
   if (r.status === 'live' && r.expires_at && new Date(r.expires_at).getTime() <= Date.now()) {
-    const next: Room = { ...r, status: 'closed', closed_at: r.expires_at, registration: r.registration === 'open' ? 'closed' : r.registration, updated_at: now() }
+    const next: Room = {
+      ...r,
+      status: 'closed',
+      closed_at: r.expires_at,
+      registration: r.registration === 'open' ? 'closed' : r.registration,
+      prize_entry: r.prize_entry === 'open' ? 'closed' : r.prize_entry,
+      updated_at: now(),
+    }
     await idb.put('rooms', next)
     const surveys = (await idb.all<RoomSurvey>('room_surveys')).filter((s) => s.room_id === r.id && s.status === 'open')
     await idb.putMany('room_surveys', surveys.map((s) => ({ ...s, status: 'closed' as const, closes_at: now() })))
@@ -228,6 +247,35 @@ export async function registerAs(room: Room, userId: string, input: Registration
     created_at: existing?.created_at ?? now(),
   }
   await idb.put('participants', row)
+  return row
+}
+
+/** 경품 응모(서버의 enter_prize). 같은 사람은 고쳐 쓰고, 같은 휴대폰 번호는 한 번만 응모할 수 있다. */
+export async function enterPrizeAs(room: Room, userId: string, input: PrizeEntryInput): Promise<PrizeEntry> {
+  if (room.prize_entry !== 'open' || room.status === 'closed' || (room.status === 'live' && !roomOpen(room))) throw new AppError('prize_closed')
+  if (!input.consent) throw new AppError('consent_required')
+  const org = room.prize_collect_org ? input.org.trim() : ''
+  const dept = input.dept.trim()
+  const name = input.name.trim()
+  if ((room.prize_collect_org && !org) || !dept || !name) throw new AppError('prize_missing_fields')
+  const phone = input.phone.replace(/\D/g, '')
+  if (!PRIZE_PHONE_RE.test(phone)) throw new AppError('invalid_phone')
+  const all = (await idb.all<PrizeEntry>('prize_entries')).filter((p) => p.room_id === room.id)
+  const existing = all.find((p) => p.user_id === userId)
+  if (all.some((p) => p.phone === phone && p.user_id !== userId)) throw new AppError('prize_duplicate_phone')
+  if (!existing && all.length >= 3000) throw new AppError('prize_full')
+  const row: PrizeEntry = {
+    id: existing?.id ?? uuid(),
+    room_id: room.id,
+    user_id: userId,
+    org: org.slice(0, 60),
+    dept: dept.slice(0, 60),
+    name: name.slice(0, 40),
+    phone,
+    consent_at: now(),
+    created_at: existing?.created_at ?? now(),
+  }
+  await idb.put('prize_entries', row)
   return row
 }
 
@@ -420,6 +468,13 @@ async function updateRoomAs(a: Actor, roomId: string, patch: Partial<Room>, viaF
     if (next.status === 'closed') throw new AppError('room_closed')
     if (!next.purge_pii_at) next.purge_pii_at = plus(now(), 30 * 24 * HOUR)
   }
+  if (next.prize_entry === 'open' && old.prize_entry !== 'open') {
+    if (!next.prize_enabled) throw new AppError('prize_disabled')
+    if (!next.controller_name.trim()) throw new AppError('controller_required')
+    if (next.status === 'closed') throw new AppError('room_closed')
+    if (!next.purge_pii_at) next.purge_pii_at = plus(now(), 30 * 24 * HOUR)
+  }
+  if (next.prize_entry === 'open' && !next.prize_enabled) next.prize_entry = 'closed'
   if (patch.active_ping_id && patch.active_ping_id !== old.active_ping_id) {
     const n = await idb.get<RallyNode>('nodes', patch.active_ping_id)
     if (!n || n.room_id !== roomId || (n.type !== 'ping' && n.type !== 'poll')) throw new AppError('invalid_focus')
@@ -482,6 +537,8 @@ async function deleteRoomData(roomId: string, includeRoom: boolean) {
   await idb.delWhere<Member>('room_members', (m) => m.room_id === roomId)
   await idb.delWhere<Participant>('participants', (p) => p.room_id === roomId)
   await idb.delWhere<RosterEntry>('rosters', (p) => p.room_id === roomId)
+  await idb.delWhere<PrizeEntry>('prize_entries', (p) => p.room_id === roomId)
+  await idb.delWhere<PrizeDraw>('prize_draws', (p) => p.room_id === roomId)
   await idb.delWhere<RoomSurvey>('room_surveys', (s) => s.room_id === roomId)
   await idb.delWhere<SurveyResponse & { id: string }>('survey_responses', (s) => surveyIds.has(s.room_survey_id))
   if (includeRoom) await idb.del('rooms', roomId)
@@ -586,6 +643,10 @@ export function createDemoBackend(): Backend {
         status: 'draft',
         registration: 'off',
         reg_token: newRegToken(),
+        prize_enabled: false,
+        prize_entry: 'off',
+        prize_token: newRegToken(),
+        prize_collect_org: true,
         collect_phone: false,
         consent_version: 1,
         controller_name: '',
@@ -803,6 +864,87 @@ export function createDemoBackend(): Backend {
       await idb.delWhere<SurveyResponse & { id: string }>('survey_responses', (s) => surveyIds.has(s.room_survey_id))
       await idb.delWhere<Participant>('participants', (p) => p.room_id === roomId)
       await idb.delWhere<RosterEntry>('rosters', (p) => p.room_id === roomId)
+      await idb.delWhere<PrizeEntry>('prize_entries', (p) => p.room_id === roomId)
+      await idb.delWhere<PrizeDraw>('prize_draws', (p) => p.room_id === roomId)
+    },
+
+    // ---------- 경품 추첨 ----------
+    async lookupPrize(token) {
+      await init()
+      await actor()
+      const t = token.trim().toLowerCase()
+      const raw = (await idb.all<Room>('rooms')).find((r) => r.prize_token === t && r.prize_entry && r.prize_entry !== 'off')
+      if (!raw) return null
+      const r = await refreshExpiry(raw)
+      const out: PrizeLookup = {
+        room_id: r.id,
+        title: r.title,
+        room_status: r.status,
+        prize_entry: r.prize_entry,
+        collect_org: r.prize_collect_org,
+        controller_name: r.controller_name,
+        contact: r.contact,
+        purge_pii_at: r.purge_pii_at,
+      }
+      return out
+    },
+    async enterPrize(token, input) {
+      const a = await actor()
+      const t = token.trim().toLowerCase()
+      const raw = (await idb.all<Room>('rooms')).find((r) => r.prize_token === t)
+      if (!raw || !raw.prize_entry || raw.prize_entry === 'off') throw new AppError('prize_not_found')
+      return enterPrizeAs(await refreshExpiry(raw), a.userId, input)
+    },
+    async getMyPrizeEntry(roomId) {
+      const a = await actor()
+      return (await idb.all<PrizeEntry>('prize_entries')).find((p) => p.room_id === roomId && p.user_id === a.userId) ?? null
+    },
+    async deleteMyPrizeEntry(roomId) {
+      const a = await actor()
+      await idb.delWhere<PrizeEntry>('prize_entries', (p) => p.room_id === roomId && p.user_id === a.userId)
+    },
+    async listPrizeEntries(roomId) {
+      const a = await actor()
+      if (!(await isHost(roomId, a.userId))) throw new AppError('not_allowed')
+      return (await idb.all<PrizeEntry>('prize_entries'))
+        .filter((p) => p.room_id === roomId)
+        .sort((x, y) => x.created_at.localeCompare(y.created_at))
+    },
+    async deletePrizeEntry(entryId) {
+      const a = await actor()
+      const e = await idb.get<PrizeEntry>('prize_entries', entryId)
+      if (!e) return
+      if (!(await isHost(e.room_id, a.userId))) throw new AppError('not_allowed')
+      await idb.del('prize_entries', entryId)
+    },
+    async listPrizeDraws(roomId) {
+      const a = await actor()
+      if (!(await isHost(roomId, a.userId))) throw new AppError('not_allowed')
+      return (await idb.all<PrizeDraw>('prize_draws')).filter((d) => d.room_id === roomId).sort((x, y) => x.drawn_at.localeCompare(y.drawn_at))
+    },
+    async createPrizeDraw(draw) {
+      const a = await actor()
+      if (!(await isHost(draw.room_id, a.userId))) throw new AppError('not_allowed')
+      const existing = (await idb.all<PrizeDraw>('prize_draws')).filter((d) => d.room_id === draw.room_id)
+      if (existing.some((d) => d.round_no === draw.round_no)) throw new AppError('round_exists')
+      const row: PrizeDraw = { ...structuredClone(draw), id: uuid(), drawn_at: now() }
+      await idb.put('prize_draws', row)
+      return row
+    },
+    async updatePrizeDraw(id, patch) {
+      const a = await actor()
+      const d = await idb.get<PrizeDraw>('prize_draws', id)
+      if (!d || !(await isHost(d.room_id, a.userId))) throw new AppError('not_allowed')
+      const next: PrizeDraw = { ...d, winners: structuredClone(patch.winners) }
+      await idb.put('prize_draws', next)
+      return next
+    },
+    async deletePrizeDraw(id) {
+      const a = await actor()
+      const d = await idb.get<PrizeDraw>('prize_draws', id)
+      if (!d) return
+      if (!(await isHost(d.room_id, a.userId))) throw new AppError('not_allowed')
+      await idb.del('prize_draws', id)
     },
 
     // ---------- 핑·퐁·리플 ----------

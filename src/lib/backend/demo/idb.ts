@@ -1,7 +1,7 @@
 // 데모 모드용 아주 작은 IndexedDB 래퍼. 테이블마다 object store 하나, keyPath 는 id.
 
 const DB_NAME = 'pingpongrally-demo'
-const VERSION = 2
+const VERSION = 3
 
 export const STORES = [
   'rooms',
@@ -15,6 +15,8 @@ export const STORES = [
   'survey_responses',
   'ping_sets',
   'survey_templates',
+  'prize_entries',
+  'prize_draws',
   'meta',
 ] as const
 

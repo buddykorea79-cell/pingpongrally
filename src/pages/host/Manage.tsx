@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { BookmarkPlus, ChevronDown, ClipboardList, Copy, FileJson, FileUp, LibraryBig, Lock, MoreHorizontal, Pencil, Plus, Trash2, Type, X } from 'lucide-react'
+import { ArrowUpRight, BookmarkPlus, ChevronDown, ClipboardList, Copy, Gift, FileJson, FileUp, LibraryBig, Lock, MoreHorizontal, Pencil, Plus, Trash2, Type, X } from 'lucide-react'
 import { backend } from '@/lib/backend'
 import type { PingSet, RallyNode, Room, SurveyTemplate } from '@/lib/types'
 import { roomPhase, useDocumentTitle, useNow, useRoomState, useSession } from '@/lib/hooks'
@@ -16,6 +16,7 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { BallLoader, EmptyState, useToast } from '@/components/ui/Feedback'
 import { Input } from '@/components/ui/Field'
 import { Menu, useConfirm } from '@/components/ui/Overlay'
+import { Switch } from '@/components/ui/Controls'
 
 /**
  * [관리] 탭: 강의 준비와 정리를 한곳에서.
@@ -53,6 +54,9 @@ export default function Manage() {
             <div id="registration" className="scroll-mt-24">
               <RegistrationCard room={room} onChange={state.setRoom} />
             </div>
+            <div id="prize" className="scroll-mt-24">
+              <PrizeCard room={room} onChange={state.setRoom} />
+            </div>
             <div id="surveys" className="scroll-mt-24">
               <SurveysCard room={room} surveys={surveys} />
             </div>
@@ -69,6 +73,55 @@ export default function Manage() {
         </div>
       </div>
     </HostShell>
+  )
+}
+
+// ---------------------------------------------------------------------------
+/** 경품 추첨 사용 여부. 켜면 [경품 추첨] 탭이 생기고, 그 탭은 새 창에서 열린다. */
+function PrizeCard({ room, onChange }: { room: Room; onChange: (r: Room) => void }) {
+  const toast = useToast()
+  const confirm = useConfirm()
+  const [busy, setBusy] = useState(false)
+  const href = `/host/rooms/${room.id}/prize`
+
+  async function toggle(on: boolean) {
+    if (!on && room.prize_entry === 'open') {
+      const ok = await confirm({ title: '경품 추첨을 끌까요?', description: '받고 있던 응모가 마감되고 [경품 추첨] 탭이 사라져요. 응모자 명단과 추첨 기록은 남아 있어 다시 켜면 그대로 보여요.', confirmText: '끄기' })
+      if (!ok) return
+    }
+    setBusy(true)
+    try {
+      onChange(await backend.updateRoom(room.id, { prize_enabled: on }))
+      toast.show(on ? '경품 추첨을 켰어요. 상단 [경품 추첨] 탭을 누르면 새 창에서 열려요.' : '경품 추첨을 껐어요.')
+    } catch (e) {
+      toast.show(errorMessage(e), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <PanelCard title="경품 추첨" icon={<Gift />}>
+      <Switch
+        size="sm"
+        checked={room.prize_enabled}
+        disabled={busy}
+        onChange={(v) => void toggle(v)}
+        label="경품 추첨 사용"
+        description="켜면 [설문 결과] 옆에 [경품 추첨] 탭이 생겨요. 응모 QR을 띄워 명단을 받고, 그 명단으로 추첨해요."
+      />
+      {room.prize_enabled && (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener"
+          className="mt-4 flex items-center justify-between rounded-lg bg-surface-2 px-3.5 py-2.5 text-[13.5px] ring-1 ring-inset ring-line transition hover:ring-fg-3/60"
+        >
+          <span>경품 추첨 열기 <span className="text-fg-3">· 새 창</span></span>
+          <ArrowUpRight className="size-4 stroke-[1.5] text-fg-3" />
+        </a>
+      )}
+    </PanelCard>
   )
 }
 

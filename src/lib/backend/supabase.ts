@@ -7,6 +7,9 @@ import type {
   PingSetItem,
   PollResults,
   PollVote,
+  PrizeDraw,
+  PrizeEntry,
+  PrizeLookup,
   RallyNode,
   RegistrationInput,
   RegistrationLookup,
@@ -198,6 +201,45 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
     },
     async purgePiiNow(roomId) {
       check(await sb.rpc('purge_pii_now', { p_room: roomId }))
+    },
+
+    // ---------- 경품 추첨 ----------
+    async lookupPrize(token) {
+      return (check(await sb.rpc('prize_lookup', { p_token: token })) as PrizeLookup | null) ?? null
+    },
+    async enterPrize(token, input) {
+      return check(
+        await sb.rpc('enter_prize', {
+          p_token: token,
+          p_entry: { org: input.org, dept: input.dept, name: input.name, phone: input.phone, consent: input.consent },
+        }),
+      ) as PrizeEntry
+    },
+    async getMyPrizeEntry(roomId) {
+      const me = await uid()
+      return check(await sb.from('prize_entries').select('*').eq('room_id', roomId).eq('user_id', me).maybeSingle()) as PrizeEntry | null
+    },
+    async deleteMyPrizeEntry(roomId) {
+      const me = await uid()
+      check(await sb.from('prize_entries').delete().eq('room_id', roomId).eq('user_id', me))
+    },
+    async listPrizeEntries(roomId) {
+      return check(await sb.from('prize_entries').select('*').eq('room_id', roomId).order('created_at').limit(5000)) as PrizeEntry[]
+    },
+    async deletePrizeEntry(entryId) {
+      check(await sb.from('prize_entries').delete().eq('id', entryId))
+    },
+    async listPrizeDraws(roomId) {
+      return check(await sb.from('prize_draws').select('*').eq('room_id', roomId).order('drawn_at')) as PrizeDraw[]
+    },
+    async createPrizeDraw(draw) {
+      return check(await sb.from('prize_draws').insert(draw).select().single()) as PrizeDraw
+    },
+    async updatePrizeDraw(id, patch) {
+      return check(await sb.from('prize_draws').update({ winners: patch.winners }).eq('id', id).select().single()) as PrizeDraw
+    },
+    async deletePrizeDraw(id) {
+      check(await sb.from('prize_draws').delete().eq('id', id))
     },
 
     // ---------- 핑·퐁·리플 ----------
