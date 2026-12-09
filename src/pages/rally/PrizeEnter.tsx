@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { Turnstile } from '@marsidev/react-turnstile'
 import { Check, ChevronDown, Gift } from 'lucide-react'
 import { backend } from '@/lib/backend'
 import type { PrizeEntry, PrizeLookup } from '@/lib/types'
@@ -13,9 +12,8 @@ import { BallLoader, useToast } from '@/components/ui/Feedback'
 import { Field, Input } from '@/components/ui/Field'
 import { Checkbox } from '@/components/ui/Controls'
 import { useConfirm } from '@/components/ui/Overlay'
+import { HumanCheck, TURNSTILE_KEY, dropStaleAnonSession, isStaleSessionError } from '@/components/rally/HumanCheck'
 import { STORAGE_LOCATION } from '@/components/rally/Consent'
-
-const TURNSTILE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
 
 type Phase = 'auth' | 'lookup' | 'form' | 'done' | 'notfound' | 'error'
 
@@ -37,6 +35,10 @@ export default function PrizeEnter() {
   const [fatal, setFatal] = useState<string | null>(null)
   useDocumentTitle(info ? `경품 응모 · ${info.title}` : '경품 응모')
 
+  // 지워졌거나 만료된 익명 세션으로 막히면 한 번만 새로 들어온다.
+  const recovered = useRef(false)
+  const signInRef = useRef<(captcha?: string) => Promise<void>>(async () => {})
+
   const load = useCallback(async () => {
     setPhase('lookup')
     try {
@@ -47,6 +49,13 @@ export default function PrizeEnter() {
       setMine(p)
       setPhase(p ? 'done' : 'form')
     } catch (e) {
+      if (!recovered.current && isStaleSessionError(e) && (await dropStaleAnonSession())) {
+        recovered.current = true
+        setPreview(false)
+        if (TURNSTILE_KEY) setPhase('auth')
+        else void signInRef.current()
+        return
+      }
       setFatal(errorMessage(e))
       setPhase('error')
     }
@@ -54,26 +63,32 @@ export default function PrizeEnter() {
 
   const signIn = useCallback(
     async (captcha?: string) => {
+      setPhase('lookup')
       try {
         await backend.signInAnonymously(captcha)
-        await load()
       } catch (e) {
         setFatal(errorMessage(e))
         setPhase('error')
+        return
       }
+      await load()
     },
     [load],
   )
+  signInRef.current = signIn
 
   useEffect(() => {
     let alive = true
-    backend.getSession().then((s) => {
-      if (!alive) return
-      if (s) {
-        setPreview(!s.isAnonymous)
-        void load()
-      } else if (!TURNSTILE_KEY) void signIn()
-    })
+    backend
+      .getSession()
+      .catch(() => null)
+      .then((s) => {
+        if (!alive) return
+        if (s) {
+          setPreview(!s.isAnonymous)
+          void load()
+        } else if (!TURNSTILE_KEY) void signIn()
+      })
     return () => {
       alive = false
     }
@@ -110,19 +125,7 @@ export default function PrizeEnter() {
         {(phase === 'auth' || phase === 'lookup') && (
           <>
             <BallLoader label="응모 폼을 여는 중" className="min-h-[60dvh]" />
-            {phase === 'auth' && TURNSTILE_KEY && (
-              <div className="flex justify-center">
-                <Turnstile
-                  siteKey={TURNSTILE_KEY}
-                  options={{ appearance: 'interaction-only', size: 'flexible', language: 'ko' }}
-                  onSuccess={(t) => void signIn(t)}
-                  onError={() => {
-                    setFatal('자동 입력 방지 확인에 실패했어요. 새로고침 후 다시 시도해 주세요.')
-                    setPhase('error')
-                  }}
-                />
-              </div>
-            )}
+            {phase === 'auth' && TURNSTILE_KEY && <HumanCheck onDone={(t) => void signIn(t)} />}
           </>
         )}
 
@@ -131,6 +134,13 @@ export default function PrizeEnter() {
             <p className="eyebrow">경품 응모</p>
             <h1 className="mt-3 text-[26px] font-extralight tracking-[-0.03em]">{phase === 'notfound' ? '응모 폼을 찾을 수 없어요' : '폼을 열지 못했어요'}</h1>
             <p className="mt-3 text-[15px] leading-relaxed text-fg-2">{phase === 'notfound' ? '받은 링크를 다시 확인하거나 진행자에게 문의해 주세요.' : fatal}</p>
+            {phase === 'error' && (
+              <div className="mt-8">
+                <Button variant="ghost" onClick={() => location.reload()}>
+                  다시 시도
+                </Button>
+              </div>
+            )}
           </div>
         )}
 

@@ -75,6 +75,7 @@ scripts/loadtest.mjs  가짜 교육생 60~100명 부하 테스트
 4. **Authentication → URL Configuration**: Site URL에 배포 주소, Redirect URLs에 `https://<배포 주소>/host/login**`를 넣습니다.
 5. **Authentication → Rate Limits**: 익명 로그인 한도를 시간당 30 → **300 정도**로 올립니다(교육장 와이파이는 IP 하나).
 6. (권장) **Attack Protection → CAPTCHA**에 Cloudflare Turnstile 비밀 키를 넣습니다. 사이트 키는 아래 `VITE_TURNSTILE_SITE_KEY`에. 교육생 익명 입장·참석자 등록이 봇 확인을 거칩니다.
+   - 교육장 와이파이·기관망·카카오톡 인앱 브라우저는 Cloudflare 확인을 막거나 끝없이 돌리기도 합니다. 그래서 확인이 12초 안에 끝나지 않으면 앱이 토큰 없이 한 번 입장을 시도하고, 서버가 CAPTCHA 를 요구하면 '휴대폰 데이터로 바꾸거나 다른 브라우저로 열기' 안내와 [다시 시도]를 보여 줍니다. 그런 교육장이 잦다면 CAPTCHA 를 끄는 편이 낫습니다(틀린 입장 코드 반복 시도는 서버가 따로 막습니다).
 
 ### 2. 파기 함수와 예약 작업
 

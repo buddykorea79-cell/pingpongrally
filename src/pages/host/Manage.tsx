@@ -40,6 +40,17 @@ export default function Manage() {
   }, [state.status, loc.hash])
 
   if (state.status === 'loading') return <HostShell wide bare><BallLoader className="min-h-[70dvh]" /></HostShell>
+  if (state.status === 'error') {
+    return (
+      <HostShell>
+        <EmptyState
+          title="강의를 불러오지 못했어요"
+          description={`${errorMessage(state.error)} 네트워크를 확인하고 다시 시도해 주세요.`}
+          action={<Button onClick={() => { void state.refresh() }}>다시 시도</Button>}
+        />
+      </HostShell>
+    )
+  }
   if (!room || state.status !== 'ready') return <HostShell><EmptyState title="강의를 찾을 수 없어요" /></HostShell>
   if (session && room.host_id !== session.userId) return <HostShell><EmptyState icon={<Lock />} title="다른 강사의 강의예요" /></HostShell>
 

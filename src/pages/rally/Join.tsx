@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { Turnstile } from '@marsidev/react-turnstile'
 import { ArrowLeft, ArrowRight, Dices } from 'lucide-react'
 import { backend } from '@/lib/backend'
 import type { RoomLookup, SurveyAnswer } from '@/lib/types'
@@ -13,8 +12,7 @@ import { Avatar, LiveDot, Logo } from '@/components/ui/Display'
 import { BallLoader, useToast } from '@/components/ui/Feedback'
 import { Input } from '@/components/ui/Field'
 import { SurveyForm, validateSurvey } from '@/components/survey/SurveyForm'
-
-const TURNSTILE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
+import { HumanCheck, TURNSTILE_KEY, dropStaleAnonSession, isStaleSessionError } from '@/components/rally/HumanCheck'
 
 type Step = 'survey' | 'nickname'
 type Phase = 'auth' | 'lookup' | 'ready' | 'notfound' | 'error'
@@ -36,6 +34,10 @@ export default function Join() {
   const [answeredSurvey, setAnsweredSurvey] = useState(false)
   useDocumentTitle(room?.title ?? '입장')
 
+  // 지워졌거나 만료된 익명 세션으로 막히면 한 번만 새로 입장한다.
+  const recovered = useRef(false)
+  const signInRef = useRef<(token?: string) => Promise<void>>(async () => {})
+
   const lookup = useCallback(async () => {
     setPhase('lookup')
     try {
@@ -47,6 +49,12 @@ export default function Join() {
       setStep(r.pre_survey ? 'survey' : 'nickname')
       setPhase('ready')
     } catch (e) {
+      if (!recovered.current && isStaleSessionError(e) && (await dropStaleAnonSession())) {
+        recovered.current = true
+        if (TURNSTILE_KEY) setPhase('auth')
+        else void signInRef.current()
+        return
+      }
       setFatal(errorMessage(e))
       setPhase('error')
     }
@@ -54,25 +62,31 @@ export default function Join() {
 
   const signIn = useCallback(
     async (token?: string) => {
+      setPhase('lookup')
       try {
         await backend.signInAnonymously(token)
-        await lookup()
       } catch (e) {
         setFatal(errorMessage(e))
         setPhase('error')
+        return
       }
+      await lookup()
     },
     [lookup],
   )
+  signInRef.current = signIn
 
   useEffect(() => {
     if (code.length !== 6) return setPhase('notfound')
     let alive = true
-    backend.getSession().then((s) => {
-      if (!alive) return
-      if (s) void lookup()
-      else if (!TURNSTILE_KEY) void signIn()
-    })
+    backend
+      .getSession()
+      .catch(() => null)
+      .then((s) => {
+        if (!alive) return
+        if (s) void lookup()
+        else if (!TURNSTILE_KEY) void signIn()
+      })
     return () => {
       alive = false
     }
@@ -101,19 +115,7 @@ export default function Join() {
     return (
       <Shell>
         <BallLoader label={phase === 'auth' ? '입장 준비 중' : '강의를 찾는 중'} className="min-h-[60dvh]" />
-        {phase === 'auth' && TURNSTILE_KEY && (
-          <div className="flex justify-center">
-            <Turnstile
-              siteKey={TURNSTILE_KEY}
-              options={{ appearance: 'interaction-only', size: 'flexible', language: 'ko' }}
-              onSuccess={(t) => void signIn(t)}
-              onError={() => {
-                setFatal('자동 입력 방지 확인에 실패했어요. 새로고침 후 다시 시도해 주세요.')
-                setPhase('error')
-              }}
-            />
-          </div>
-        )}
+        {phase === 'auth' && TURNSTILE_KEY && <HumanCheck onDone={(t) => void signIn(t)} />}
       </Shell>
     )
   }

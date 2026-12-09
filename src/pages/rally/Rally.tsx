@@ -252,6 +252,17 @@ export default function Rally() {
   if (sessionLoading || state.status === 'loading' || (!memberChecked && state.status !== 'not_found')) {
     return <BallLoader className="min-h-dvh" label="랠리 화면을 여는 중" />
   }
+  if (state.status === 'error') {
+    return (
+      <div className="flex min-h-dvh items-center justify-center px-6">
+        <EmptyState
+          title="강의를 불러오지 못했어요"
+          description={`${errorMessage(state.error)} 네트워크를 확인하고 다시 시도해 주세요.`}
+          action={<Button onClick={() => { void state.refresh() }}>다시 시도</Button>}
+        />
+      </div>
+    )
+  }
   if (state.status === 'not_found' || !room || (memberChecked && !me && !isHost && phase !== 'live')) {
     return (
       <div className="flex min-h-dvh items-center justify-center px-6">
