@@ -71,6 +71,8 @@ export function StatusCard({ room, now, pingCount, surveyCount, onChange }: { ro
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
   const [qrOpen, setQrOpen] = useState(false)
+  const [regBusy, setRegBusy] = useState(false)
+  const [regSetupOpen, setRegSetupOpen] = useState(false)
   const phase = roomPhase(room, now)
 
   async function start() {
@@ -168,6 +170,37 @@ export function StatusCard({ room, now, pingCount, surveyCount, onChange }: { ro
     )
   }
 
+  const regPrompt = !!room.present.regPrompt
+  async function toggleRegPrompt() {
+    setRegBusy(true)
+    try {
+      onChange(await backend.updateRoom(room.id, { present: { ...room.present, regPrompt: !regPrompt } }))
+      toast.show(regPrompt ? '등록 창을 내렸어요.' : '교육생 화면에 등록 창을 띄웠어요.')
+    } catch (e) {
+      toast.show(errorMessage(e), 'danger')
+    } finally {
+      setRegBusy(false)
+    }
+  }
+
+  // 참석자 등록 받기 켜기/끄기. 처음 켜면 동의 문안에 들어갈 처리자 정보를 먼저 받는다.
+  async function setRegistration(on: boolean) {
+    if (on && room.registration === 'off') return setRegSetupOpen(true)
+    if (!on) {
+      const ok = await confirm({ title: '참석자 등록을 그만 받을까요?', description: '교육생 화면의 등록 창과 안내가 사라져요. 이미 받은 등록은 그대로 남고, 언제든 다시 켤 수 있어요.', confirmText: '그만 받기' })
+      if (!ok) return
+    }
+    setRegBusy(true)
+    try {
+      onChange(await backend.updateRoom(room.id, { registration: on ? 'open' : 'closed', present: { ...room.present, regPrompt: false } }))
+      toast.show(on ? '참석자 등록을 받아요.' : '참석자 등록을 그만 받아요.')
+    } catch (e) {
+      toast.show(errorMessage(e), 'danger')
+    } finally {
+      setRegBusy(false)
+    }
+  }
+
   const total = new Date(room.expires_at!).getTime() - new Date(room.started_at!).getTime()
   const left = new Date(room.expires_at!).getTime() - now
   const canExtend = new Date(room.expires_at!).getTime() < new Date(room.started_at!).getTime() + 48 * 3600_000
@@ -195,6 +228,38 @@ export function StatusCard({ room, now, pingCount, surveyCount, onChange }: { ro
           </button>
         </div>
       </div>
+      <div className="border-t border-line px-5 py-4">
+        <Switch
+          size="sm"
+          checked={room.registration === 'open'}
+          disabled={regBusy}
+          onChange={(on) => void setRegistration(on)}
+          label={
+            <span className="flex items-center gap-1.5 text-sm">
+              <UserCheck className="size-4 stroke-[1.5] text-fg-3" />
+              참석자 등록 받기
+            </span>
+          }
+        />
+        {room.registration === 'open' && (
+          <>
+            <Button
+              className="mt-3"
+              block
+              size="sm"
+              variant={regPrompt ? 'primary' : 'secondary'}
+              icon={<UserCheck className="size-4 stroke-[1.5]" />}
+              loading={regBusy}
+              onClick={() => void toggleRegPrompt()}
+            >
+              {regPrompt ? '참석자 등록 띄우는 중 · 내리기' : '참석자 등록'}
+            </Button>
+            <p className="mt-2 text-xs leading-relaxed text-fg-3">
+              {regPrompt ? '아직 등록하지 않은 교육생 화면에 등록 창이 떠 있어요.' : '누르면 입장한 교육생 화면에 바로 등록 창이 떠요. QR·링크를 따로 보내지 않아도 돼요.'}
+            </p>
+          </>
+        )}
+      </div>
       <div className="border-t border-line p-5">
         <div className="flex items-center justify-between text-[13px]">
           <span className="text-fg-3">남은 시간</span>
@@ -220,6 +285,7 @@ export function StatusCard({ room, now, pingCount, surveyCount, onChange }: { ro
           </Button>
         </div>
       </div>
+      <RegistrationSetupModal open={regSetupOpen} onClose={() => setRegSetupOpen(false)} room={room} onSaved={(r) => onChange(r)} />
       <Modal open={qrOpen} onClose={() => setQrOpen(false)} size="md" title="입장 QR">
         <div className="flex flex-col items-center pb-2">
           <div className="rounded-xl bg-white p-5 ring-1 ring-line">
@@ -410,7 +476,7 @@ function RegistrationSetupModal({ open, onClose, room, onSaved }: { open: boolea
         ...(creating ? { registration: 'open' as const } : {}),
       })
       onSaved(r, creating)
-      toast.show(creating ? '등록 폼을 만들었어요. 이제 링크를 보내세요.' : '설정을 저장했어요.')
+      toast.show(creating ? '참석자 등록을 받아요.' : '설정을 저장했어요.')
       onClose()
     } catch (e) {
       toast.show(errorMessage(e), 'danger')

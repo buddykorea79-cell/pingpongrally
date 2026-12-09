@@ -15,6 +15,7 @@ import {
   MoreVertical,
   PenLine,
   Sparkles,
+  UserCheck,
   UserRound,
   WifiOff,
   X,
@@ -80,13 +81,19 @@ export default function Rally() {
       return false
     }
   })
+  // 강사가 진행 화면에서 [참석자 등록]을 누르면 등록 창을 띄운다(QR·링크 없이).
+  const regPrompt = regOpen && !!room?.present.regPrompt
+  const [regPromptClosed, setRegPromptClosed] = useState(false)
+  useEffect(() => {
+    if (regPrompt) setRegPromptClosed(false)
+  }, [regPrompt])
   useEffect(() => {
     if (!regOpen || !roomId) return
     backend
       .getMyParticipant(roomId)
       .then((p) => setRegistered(!!p))
       .catch(() => setRegistered(null))
-  }, [regOpen, roomId])
+  }, [regOpen, regPrompt, roomId])
 
   useEffect(() => {
     if (!memberChecked || me || isHost || state.status !== 'ready' || !room) return
@@ -411,7 +418,7 @@ export default function Rally() {
             </Link>
           )}
 
-          {regOpen && registered === false && !regDismissed && (
+          {regOpen && registered === false && (!regDismissed || regPrompt) && (
             <div className="flex animate-fade-in items-center gap-3 rounded-xl bg-surface px-4 py-3 ring-1 ring-line">
               <span className="min-w-0 flex-1 text-[13px] leading-snug text-fg-2">
                 출석 확인을 위해 <span className="text-fg">참석자 등록</span>을 부탁드려요. 1분이면 끝나요.
@@ -590,6 +597,23 @@ export default function Rally() {
 
       <Modal open={listOpen} onClose={() => setListOpen(false)} title={`핑 목록 ${openPings.length}`} size="md">
         {pingList}
+      </Modal>
+
+      <Modal
+        open={regPrompt && registered === false && !regPromptClosed && !composerOpen}
+        onClose={() => setRegPromptClosed(true)}
+        title="참석자 등록"
+        description="출석 확인을 위해 소속과 성명을 등록해 주세요. 1분이면 끝나요."
+        size="sm"
+      >
+        <div className="flex flex-col gap-2 pb-1">
+          <Button block icon={<UserCheck className="size-4 stroke-[1.5]" />} onClick={() => room && nav(`/reg/${room.reg_token}`)}>
+            지금 등록하기
+          </Button>
+          <Button block variant="ghost" onClick={() => setRegPromptClosed(true)}>
+            나중에
+          </Button>
+        </div>
       </Modal>
     </div>
   )
