@@ -33,6 +33,8 @@ export default function PrizeEnter() {
   const [mine, setMine] = useState<PrizeEntry | null>(null)
   const [preview, setPreview] = useState(false)
   const [fatal, setFatal] = useState<string | null>(null)
+  // 봇 확인이 상자를 눌러 달라고 하면 로딩 공을 줄여 상자가 첫 화면에 보이게 한다
+  const [needsClick, setNeedsClick] = useState(false)
   useDocumentTitle(info ? `경품 응모 · ${info.title}` : '경품 응모')
 
   // 지워졌거나 만료된 익명 세션으로 막히면 한 번만 새로 들어온다.
@@ -124,8 +126,8 @@ export default function PrizeEnter() {
 
         {(phase === 'auth' || phase === 'lookup') && (
           <>
-            <BallLoader label="응모 폼을 여는 중" className="min-h-[60dvh]" />
-            {phase === 'auth' && TURNSTILE_KEY && <HumanCheck onDone={(t) => void signIn(t)} />}
+            <BallLoader label="응모 폼을 여는 중" className={needsClick ? 'min-h-[16dvh]' : 'min-h-[60dvh]'} />
+            {phase === 'auth' && TURNSTILE_KEY && <HumanCheck onDone={(t) => void signIn(t)} onInteractive={() => setNeedsClick(true)} />}
           </>
         )}
 

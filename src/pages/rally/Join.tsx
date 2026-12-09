@@ -29,6 +29,8 @@ export default function Join() {
   const [phase, setPhase] = useState<Phase>('auth')
   const [room, setRoom] = useState<RoomLookup | null>(null)
   const [fatal, setFatal] = useState<string | null>(null)
+  // 봇 확인이 상자를 눌러 달라고 하면 로딩 공을 줄여 상자가 첫 화면에 보이게 한다
+  const [needsClick, setNeedsClick] = useState(false)
   const [step, setStep] = useState<Step>('nickname')
   const [answers, setAnswers] = useState<Record<string, SurveyAnswer>>({})
   const [answeredSurvey, setAnsweredSurvey] = useState(false)
@@ -114,8 +116,8 @@ export default function Join() {
   if (phase === 'auth' || phase === 'lookup') {
     return (
       <Shell>
-        <BallLoader label={phase === 'auth' ? '입장 준비 중' : '강의를 찾는 중'} className="min-h-[60dvh]" />
-        {phase === 'auth' && TURNSTILE_KEY && <HumanCheck onDone={(t) => void signIn(t)} />}
+        <BallLoader label={phase === 'auth' ? '입장 준비 중' : '강의를 찾는 중'} className={needsClick ? 'min-h-[16dvh]' : 'min-h-[60dvh]'} />
+        {phase === 'auth' && TURNSTILE_KEY && <HumanCheck onDone={(t) => void signIn(t)} onInteractive={() => setNeedsClick(true)} />}
       </Shell>
     )
   }
