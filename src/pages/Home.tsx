@@ -162,7 +162,7 @@ export default function Home() {
 function JoinCard({ code, setCode, go }: { code: string; setCode: (v: string) => void; go: (c?: string) => unknown }) {
   return (
     <div className="animate-fade-up [animation-delay:120ms]">
-      <div className="relative rounded-3xl bg-white/[0.035] p-6 ring-1 ring-inset ring-white/10 backdrop-blur-xl sm:p-8">
+      <div className="relative rounded-3xl bg-white/[0.035] p-6 ring-1 ring-inset ring-white/10 sm:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-[22px] font-light tracking-[-0.03em] text-white">참여하기</h2>
@@ -218,8 +218,8 @@ function CourtBackdrop() {
           WebkitMaskImage: 'radial-gradient(ellipse 70% 55% at 50% 30%, #000 30%, transparent 75%)',
         }}
       />
-      <div className="absolute -right-40 -top-40 size-[640px] rounded-full bg-ping-500/[0.13] blur-[140px]" />
-      <div className="absolute -left-60 top-[38%] size-[620px] rounded-full bg-pong-600/[0.16] blur-[150px]" />
+      <div className="absolute -right-60 -top-60 size-[900px]" style={{ background: 'radial-gradient(closest-side, rgb(255 106 61 / 0.13), transparent)' }} />
+      <div className="absolute -left-80 top-[30%] size-[900px]" style={{ background: 'radial-gradient(closest-side, rgb(69 73 236 / 0.16), transparent)' }} />
       <svg className="absolute left-0 top-0 hidden h-[900px] w-full md:block" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMin slice" fill="none">
         <path id="rally-arc" d="M1270 150 C 1130 -30, 860 10, 790 330" stroke="url(#arc)" strokeWidth="1.2" strokeDasharray="1 9" strokeLinecap="round" />
         <defs>
