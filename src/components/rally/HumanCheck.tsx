@@ -18,7 +18,8 @@ const FALLBACK_MS = 12_000
  *    (Supabase 에서 CAPTCHA 를 껐다면 그대로 들어가고, 켜져 있으면 안내와 함께 [다시 시도]가 뜬다).
  * onDone 은 한 번만 불린다.
  */
-export function HumanCheck({ onDone }: { onDone: (token?: string) => void }) {
+export function HumanCheck({ onDone, onInteractive }: { onDone: (token?: string) => void; onInteractive?: () => void }) {
+  const box = useRef<HTMLDivElement>(null)
   const ref = useRef<TurnstileInstance | undefined>(undefined)
   const done = useRef(false)
   const interactive = useRef(false)
@@ -46,7 +47,8 @@ export function HumanCheck({ onDone }: { onDone: (token?: string) => void }) {
   }, [])
 
   return (
-    <div className="flex flex-col items-center gap-3">
+    <div ref={box} className="flex flex-col items-center gap-3">
+      {needsClick && <p className="text-center text-[15px] font-medium text-fg">아래 상자를 눌러 사람인지 확인해 주세요</p>}
       <Turnstile
         ref={ref}
         siteKey={TURNSTILE_KEY!}
@@ -66,9 +68,12 @@ export function HumanCheck({ onDone }: { onDone: (token?: string) => void }) {
         onBeforeInteractive={() => {
           interactive.current = true
           setNeedsClick(true)
+          onInteractive?.()
+          // 휴대폰에서 확인 상자가 화면 아래에 숨어 있지 않게
+          window.setTimeout(() => box.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
         }}
       />
-      {needsClick && <p className="text-center text-[13px] text-fg-3">사람인지 확인하는 상자를 눌러 주세요.</p>}
+      {needsClick && <p className="text-center text-[12.5px] text-fg-3">한 번만 확인하면 바로 입장돼요.</p>}
       {slow && (
         <Button variant="ghost" size="sm" onClick={() => finish()}>
           확인 없이 입장 시도
