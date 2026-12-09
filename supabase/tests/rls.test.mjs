@@ -409,13 +409,19 @@ await rejects('상한을 넘는 연장 거부', () => as('host', `select * from 
 console.log('\n[경품 추첨]')
 let prize
 await ok('새 강의실은 응모를 받지 않음 + 응모 토큰', async () => {
-  const r = one(await as('host', `select prize_entry, prize_token, prize_collect_org from rooms where id = $1`, [room.id]))
-  if (r.prize_entry !== 'off' || !/^[0-9a-f]{12}$/.test(r.prize_token)) throw new Error(JSON.stringify(r))
+  const r = one(await as('host', `select prize_enabled, prize_entry, prize_token, prize_collect_org from rooms where id = $1`, [room.id]))
+  if (r.prize_entry !== 'off' || r.prize_enabled !== false || !/^[0-9a-f]{12}$/.test(r.prize_token)) throw new Error(JSON.stringify(r))
   prize = r
   return [r.prize_entry, r.prize_collect_org]
 })
 await ok('응모를 받기 전에는 prize_lookup 이 null', async () => one(await as('s1', `select prize_lookup($1) r`, [prize.prize_token])).r)
-await ok('강사가 응모 열기', async () => one(await as('host', `update rooms set prize_entry = 'open' where id = $1 returning prize_entry`, [room.id])).prize_entry)
+await rejects('경품 추첨을 켜기 전에는 응모 열기 거부', () => as('host', `update rooms set prize_entry = 'open' where id = $1`, [room.id]), 'prize_disabled')
+await ok('[관리]에서 경품 추첨 켜고 응모 열기', async () => one(await as('host', `update rooms set prize_enabled = true, prize_entry = 'open' where id = $1 returning prize_entry`, [room.id])).prize_entry)
+await ok('경품 추첨을 끄면 응모 마감', async () => {
+  const r = one(await as('host', `update rooms set prize_enabled = false where id = $1 returning prize_entry`, [room.id]))
+  await as('host', `update rooms set prize_enabled = true, prize_entry = 'open' where id = $1`, [room.id])
+  return r.prize_entry
+})
 await ok('prize_lookup → 공개 정보만', async () => {
   const r = one(await as('s1', `select prize_lookup($1) r`, [prize.prize_token])).r
   if ('prize_token' in r || 'host_id' in r) throw new Error('leak')

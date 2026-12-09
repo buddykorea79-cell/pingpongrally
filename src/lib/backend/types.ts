@@ -59,6 +59,7 @@ export type RoomPatch = Partial<
     | 'phone_purpose'
     | 'active_ping_id'
     | 'present'
+    | 'prize_enabled'
     | 'prize_entry'
     | 'prize_collect_org'
   >

@@ -37,6 +37,8 @@ export interface Room {
   contact: string
   /** 휴대폰 번호 수집 목적 */
   phone_purpose: string
+  /** 경품 추첨 사용 여부([관리]에서 켜면 [경품 추첨] 탭이 나타난다) */
+  prize_enabled: boolean
   /** 경품 추첨 응모: off(안 받음) → open(받는 중) → closed(마감) */
   prize_entry: RegistrationStatus
   /** 경품 응모 링크(/p/:token)용 토큰 */

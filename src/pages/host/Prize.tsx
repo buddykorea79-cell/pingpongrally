@@ -193,6 +193,11 @@ export default function Prize() {
         }
       />
       <div className="mx-auto max-w-[1600px] space-y-6 px-4 py-6 sm:px-6">
+        {!r.prize_enabled && (
+          <Callout tone="warning" title="경품 추첨이 꺼져 있어요">
+            [관리] 탭의 [경품 추첨]에서 ‘경품 추첨 사용’을 켜야 응모를 받을 수 있어요. 지금까지의 명단과 결과는 그대로 볼 수 있어요.
+          </Callout>
+        )}
         <div className="grid gap-3 sm:grid-cols-3">
           <Stat label="응모자" value={entries.length} tone="ping" sub={r.prize_entry === 'open' ? '응모 받는 중' : r.prize_entry === 'closed' ? '응모 마감' : '아직 응모를 받지 않아요'} />
           <Stat label="추첨 차수" value={draws.length} tone="pong" sub={draws.length ? `마지막 ${draws[draws.length - 1].label}` : '아직 없음'} />
@@ -408,7 +413,9 @@ function EntriesTab({
             description="끄면 응모 폼에 부서·성명·휴대폰만 나와요."
           />
 
-          {room.prize_entry === 'off' ? (
+          {!room.prize_enabled ? (
+            <p className="mt-5 border-t border-line pt-5 text-[13px] text-fg-3">[관리]에서 경품 추첨을 켜면 응모를 열 수 있어요.</p>
+          ) : room.prize_entry === 'off' ? (
             <div className="mt-5 space-y-4 border-t border-line pt-5">
               <p className="text-[13px] leading-relaxed text-fg-2">응모 폼을 열면 QR·링크가 생겨요. 응모자는 {room.prize_collect_org ? '소속 기관, ' : ''}부서, 성명, 휴대폰 번호(숫자만)를 쓰고 개인정보 수집·이용에 동의해요.</p>
               <Field label="개인정보처리자" htmlFor="pz-ctl" hint="동의 문안에 들어가요. 강사명이나 주관 기관명">

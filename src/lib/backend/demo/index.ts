@@ -142,8 +142,8 @@ async function getRoomRaw(id: string): Promise<Room | undefined> {
 
 /** 경품 추첨 기능 이전에 만든 데모 강의실에 기본값을 채운다 */
 async function withPrizeDefaults(r: Room): Promise<Room> {
-  if (r.prize_token) return r
-  const next: Room = { ...r, prize_entry: r.prize_entry ?? 'off', prize_token: newRegToken(), prize_collect_org: r.prize_collect_org ?? true }
+  if (r.prize_token && r.prize_enabled !== undefined) return r
+  const next: Room = { ...r, prize_enabled: r.prize_enabled ?? r.prize_entry === 'open', prize_token: r.prize_token || newRegToken(), prize_entry: r.prize_entry ?? 'off', prize_collect_org: r.prize_collect_org ?? true }
   await idb.put('rooms', next)
   return next
 }
@@ -469,10 +469,12 @@ async function updateRoomAs(a: Actor, roomId: string, patch: Partial<Room>, viaF
     if (!next.purge_pii_at) next.purge_pii_at = plus(now(), 30 * 24 * HOUR)
   }
   if (next.prize_entry === 'open' && old.prize_entry !== 'open') {
+    if (!next.prize_enabled) throw new AppError('prize_disabled')
     if (!next.controller_name.trim()) throw new AppError('controller_required')
     if (next.status === 'closed') throw new AppError('room_closed')
     if (!next.purge_pii_at) next.purge_pii_at = plus(now(), 30 * 24 * HOUR)
   }
+  if (next.prize_entry === 'open' && !next.prize_enabled) next.prize_entry = 'closed'
   if (patch.active_ping_id && patch.active_ping_id !== old.active_ping_id) {
     const n = await idb.get<RallyNode>('nodes', patch.active_ping_id)
     if (!n || n.room_id !== roomId || (n.type !== 'ping' && n.type !== 'poll')) throw new AppError('invalid_focus')
@@ -641,6 +643,7 @@ export function createDemoBackend(): Backend {
         status: 'draft',
         registration: 'off',
         reg_token: newRegToken(),
+        prize_enabled: false,
         prize_entry: 'off',
         prize_token: newRegToken(),
         prize_collect_org: true,

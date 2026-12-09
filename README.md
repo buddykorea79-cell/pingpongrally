@@ -65,7 +65,7 @@ scripts/loadtest.mjs  가짜 교육생 60~100명 부하 테스트
 ### 1. Supabase 프로젝트
 
 1. 새 프로젝트를 **서울(ap-northeast-2)** 리전에 만듭니다.
-2. **SQL Editor**에 `supabase/migrations/` 의 파일을 이름 순서대로(`20261123000000_init.sql` → `20261209000000_prize_draw.sql`) 붙여 넣고 실행합니다. 이미 운영 중이면 `20261209000000_prize_draw.sql` 만 실행하면 됩니다. (CLI: `supabase link` 후 `supabase db push`)
+2. **SQL Editor**에 `supabase/migrations/` 의 파일을 이름 순서대로(`20261123000000_init.sql` → `20261209000000_prize_draw.sql` → `20261209010000_prize_enabled.sql`) 붙여 넣고 실행합니다. 이미 운영 중이면 경품 추첨 파일 두 개만 순서대로 실행하면 됩니다. (CLI: `supabase link` 후 `supabase db push`)
 3. **Authentication → Sign In / Providers**
    - **Allow new users to sign up 켜기** — 강사는 Google 첫 로그인이 곧 가입입니다(아래 ‘강사 로그인’ 참고)
    - **Google 켜기**: Google Cloud 콘솔 → API 및 서비스 → 사용자 인증 정보에서 OAuth 클라이언트 ID(웹 애플리케이션)를 만들고, 승인된 리디렉션 URI에 `https://<프로젝트>.supabase.co/auth/v1/callback`을 넣은 뒤 Client ID·Secret을 Supabase에 붙여 넣습니다. OAuth 동의 화면은 ‘외부’·게시 상태로 둡니다
@@ -159,7 +159,8 @@ SUPABASE_URL=... SUPABASE_ANON_KEY=... npm run loadtest -- --code ABC123 --clien
 
 ## 경품 추첨 코너
 
-1. 강의 화면의 **[경품 추첨] 탭** → [소속 기관 받기]를 켜거나 끄고, 개인정보처리자를 넣고 **응모 열기**. 응모 링크(`/p/xxxxxxxxxxxx`)와 QR이 생긴다. [QR 크게 띄우기]로 발표 화면처럼 띄운다
+1. **[관리] → [경품 추첨] → ‘경품 추첨 사용’**을 켜면 [설문 결과] 옆에 **[경품 추첨] 탭**이 생기고, 이 탭은 새 창에서 열린다. 끄면 탭이 사라지고 받던 응모는 마감된다(명단·결과는 남음)
+1. [경품 추첨] 탭 → [소속 기관 받기]를 켜거나 끄고, 개인정보처리자를 넣고 **응모 열기**. 응모 링크(`/p/xxxxxxxxxxxx`)와 QR이 생긴다. [QR 크게 띄우기]로 발표 화면처럼 띄운다
 2. 응모자는 (소속 기관) · 부서 · 성명 · 휴대폰 번호(숫자만, 010… 10~11자리) + 개인정보 수집·이용 동의(필수). 같은 휴대폰 번호는 한 번만, 같은 브라우저는 고쳐 쓰기·응모 취소 가능
 3. **[2. 추첨하기]**: 차수·경품·당첨 인원·이전 당첨자 제외 → 방식(로또 볼 ≤10명 · 카드 뒤집기 · 서바이벌) · 수동/일괄 · 속도 → 추첨 시작. 버튼을 누르는 순간 `crypto.getRandomValues`로 당첨자가 정해져 저장되고, 무대는 발표 화면과 같은 어두운 전체 화면에서 그 결과를 연출만 한다. 단축키 Space·A·F·M·Esc
 4. 무대에는 가린 이름(홍*동)과 휴대폰 뒷 4자리(추첨번호)만. **[3. 결과]**에서 불참 · 재추첨, 무대 다시 보기, 차수 지우기

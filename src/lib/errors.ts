@@ -10,6 +10,7 @@ const MESSAGES: Record<string, string> = {
   controller_required: '등록 폼을 열려면 개인정보처리자(강사명 또는 기관명)를 입력해 주세요.',
   consent_required: '필수 항목에 동의해야 등록할 수 있어요.',
   missing_fields: '소속 기관, 부서, 성명을 모두 입력해 주세요.',
+  prize_disabled: '[관리]에서 경품 추첨을 먼저 켜 주세요.',
   prize_not_found: '응모 링크를 찾을 수 없어요. 주소를 다시 확인해 주세요.',
   prize_closed: '경품 응모가 마감되었어요.',
   prize_full: '응모 인원이 가득 찼어요. 진행자에게 문의해 주세요.',
