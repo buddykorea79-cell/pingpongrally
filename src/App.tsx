@@ -13,6 +13,7 @@ const SurveyRespond = lazy(() => import('@/pages/rally/SurveyRespond'))
 const Me = lazy(() => import('@/pages/rally/Me'))
 const Privacy = lazy(() => import('@/pages/Privacy'))
 const Terms = lazy(() => import('@/pages/Terms'))
+const Tour = lazy(() => import('@/pages/tour/Tour'))
 const NotFound = lazy(() => import('@/pages/NotFound'))
 const HostLogin = lazy(() => import('@/pages/host/Login'))
 const Dashboard = lazy(() => import('@/pages/host/Dashboard'))
@@ -48,6 +49,7 @@ export default function App() {
               <Route path="/r/:roomId" element={<Rally />} />
               <Route path="/r/:roomId/survey/:surveyId" element={<SurveyRespond />} />
               <Route path="/r/:roomId/me" element={<Me />} />
+              <Route path="/tour" element={<Tour />} />
               <Route path="/privacy" element={<Privacy />} />
               <Route path="/terms" element={<Terms />} />
               <Route path="/host/login" element={<HostLogin />} />
