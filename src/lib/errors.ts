@@ -1,3 +1,6 @@
+const CAPTCHA_FAILED =
+  '자동 입력 방지 확인을 통과하지 못했어요. [다시 시도]를 누르고, 그래도 안 되면 와이파이 대신 휴대폰 데이터로 바꾸거나 크롬·사파리로 열어 주세요.'
+
 const MESSAGES: Record<string, string> = {
   room_not_found: '입장 코드를 찾을 수 없어요. 진행 중인 강의인지 확인해 주세요.',
   room_limit: '강의는 한 번에 1개만 열 수 있어요. 지금 강의를 종료하거나(준비 중이면 삭제) 새로 만들어 주세요.',
@@ -47,7 +50,10 @@ const MESSAGES: Record<string, string> = {
   'provider is not enabled': 'Google 로그인이 아직 켜져 있지 않아요. 관리자에게 문의해 주세요.',
   'Anonymous sign-ins are disabled': '익명 입장이 꺼져 있어요. 관리자에게 문의해 주세요.',
   'Request rate limit reached': '같은 네트워크에서 입장 요청이 몰렸어요. 잠시 후 다시 시도해 주세요.',
-  'captcha verification process failed': '자동 입력 방지 확인에 실패했어요. 새로고침 후 다시 시도해 주세요.',
+  'captcha verification process failed': CAPTCHA_FAILED,
+  'captcha protection': CAPTCHA_FAILED,
+  'Load failed': '네트워크 연결을 확인해 주세요.',
+  NetworkError: '네트워크 연결을 확인해 주세요.',
   'Failed to fetch': '네트워크 연결을 확인해 주세요.',
   'The object exceeded the maximum allowed size': '파일이 너무 커요. 10MB 이하만 올릴 수 있어요.',
   'mime type': '올릴 수 없는 파일 형식이에요.',

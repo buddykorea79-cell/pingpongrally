@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { Turnstile } from '@marsidev/react-turnstile'
 import { ArrowRight, Check, ChevronDown } from 'lucide-react'
 import { backend } from '@/lib/backend'
 import type { Participant, RegistrationLookup } from '@/lib/types'
@@ -13,9 +12,8 @@ import { BallLoader, useToast } from '@/components/ui/Feedback'
 import { Field, Input } from '@/components/ui/Field'
 import { Checkbox } from '@/components/ui/Controls'
 import { useConfirm } from '@/components/ui/Overlay'
+import { HumanCheck, TURNSTILE_KEY, dropStaleAnonSession, isStaleSessionError } from '@/components/rally/HumanCheck'
 import { ConsentNotices, OptionalConsentText, RequiredConsentText } from '@/components/rally/Consent'
-
-const TURNSTILE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
 
 type Phase = 'auth' | 'lookup' | 'form' | 'done' | 'notfound' | 'error'
 
@@ -35,6 +33,10 @@ export default function Register() {
   const [fatal, setFatal] = useState<string | null>(null)
   useDocumentTitle(info ? `참석자 등록 · ${info.title}` : '참석자 등록')
 
+  // 지워졌거나 만료된 익명 세션으로 막히면 한 번만 새로 들어온다.
+  const recovered = useRef(false)
+  const signInRef = useRef<(captcha?: string) => Promise<void>>(async () => {})
+
   const load = useCallback(async () => {
     setPhase('lookup')
     try {
@@ -45,6 +47,13 @@ export default function Register() {
       setMine(p)
       setPhase(p ? 'done' : 'form')
     } catch (e) {
+      if (!recovered.current && isStaleSessionError(e) && (await dropStaleAnonSession())) {
+        recovered.current = true
+        setPreview(false)
+        if (TURNSTILE_KEY) setPhase('auth')
+        else void signInRef.current()
+        return
+      }
       setFatal(errorMessage(e))
       setPhase('error')
     }
@@ -52,27 +61,33 @@ export default function Register() {
 
   const signIn = useCallback(
     async (captcha?: string) => {
+      setPhase('lookup')
       try {
         await backend.signInAnonymously(captcha)
-        await load()
       } catch (e) {
         setFatal(errorMessage(e))
         setPhase('error')
+        return
       }
+      await load()
     },
     [load],
   )
+  signInRef.current = signIn
 
   useEffect(() => {
     let alive = true
-    backend.getSession().then((s) => {
-      if (!alive) return
-      if (s) {
-        // 강사 계정으로 열면(미리 보기) 실제로 등록하지 않는다.
-        setPreview(!s.isAnonymous)
-        void load()
-      } else if (!TURNSTILE_KEY) void signIn()
-    })
+    backend
+      .getSession()
+      .catch(() => null)
+      .then((s) => {
+        if (!alive) return
+        if (s) {
+          // 강사 계정으로 열면(미리 보기) 실제로 등록하지 않는다.
+          setPreview(!s.isAnonymous)
+          void load()
+        } else if (!TURNSTILE_KEY) void signIn()
+      })
     return () => {
       alive = false
     }
@@ -109,19 +124,7 @@ export default function Register() {
         {(phase === 'auth' || phase === 'lookup') && (
           <>
             <BallLoader label="등록 폼을 여는 중" className="min-h-[60dvh]" />
-            {phase === 'auth' && TURNSTILE_KEY && (
-              <div className="flex justify-center">
-                <Turnstile
-                  siteKey={TURNSTILE_KEY}
-                  options={{ appearance: 'interaction-only', size: 'flexible', language: 'ko' }}
-                  onSuccess={(t) => void signIn(t)}
-                  onError={() => {
-                    setFatal('자동 입력 방지 확인에 실패했어요. 새로고침 후 다시 시도해 주세요.')
-                    setPhase('error')
-                  }}
-                />
-              </div>
-            )}
+            {phase === 'auth' && TURNSTILE_KEY && <HumanCheck onDone={(t) => void signIn(t)} />}
           </>
         )}
 
@@ -130,6 +133,13 @@ export default function Register() {
             <p className="eyebrow">참석자 등록</p>
             <h1 className="mt-3 text-[26px] font-extralight tracking-[-0.03em]">{phase === 'notfound' ? '등록 폼을 찾을 수 없어요' : '폼을 열지 못했어요'}</h1>
             <p className="mt-3 text-[15px] leading-relaxed text-fg-2">{phase === 'notfound' ? '받은 링크를 다시 확인하거나 강사에게 문의해 주세요.' : fatal}</p>
+            {phase === 'error' && (
+              <div className="mt-8">
+                <Button variant="ghost" onClick={() => location.reload()}>
+                  다시 시도
+                </Button>
+              </div>
+            )}
           </div>
         )}
 

@@ -105,6 +105,17 @@ export default function Control() {
   }, [room])
 
   if (state.status === 'loading') return <HostShell wide bare><BallLoader className="min-h-[70dvh]" label="진행 화면을 여는 중" /></HostShell>
+  if (state.status === 'error') {
+    return (
+      <HostShell>
+        <EmptyState
+          title="강의를 불러오지 못했어요"
+          description={`${errorMessage(state.error)} 네트워크를 확인하고 다시 시도해 주세요.`}
+          action={<Button onClick={() => { void state.refresh() }}>다시 시도</Button>}
+        />
+      </HostShell>
+    )
+  }
   if (!room || state.status !== 'ready') {
     return (
       <HostShell>

@@ -15,7 +15,11 @@ export default function HostLogin() {
   const [params] = useSearchParams()
   const nextRaw = params.get('next') || '/host'
   const next = nextRaw.startsWith('/') && !nextRaw.startsWith('//') ? nextRaw : '/host'
-  const [error, setError] = useState<string | null>(null)
+  // Google 에서 돌아올 때 실패하면 주소에 error_description 이 붙어 온다.
+  const [error, setError] = useState<string | null>(() => {
+    const d = params.get('error_description') || params.get('error')
+    return d ? errorMessage(d.replace(/\+/g, ' ')) : null
+  })
   const [busy, setBusy] = useState<'google' | 'demo' | null>(null)
   useDocumentTitle('강사 로그인')
 

@@ -9,6 +9,7 @@ import { indexRally, pingLabel, rallyCount, type RallyIndex } from '@/lib/rally'
 import { cn, formatRemaining, timeAgo } from '@/lib/utils'
 import { LogoMark } from '@/components/ui/Display'
 import { BallLoader } from '@/components/ui/Feedback'
+import { errorMessage } from '@/lib/errors'
 import { RichText } from '@/components/rally/RichText'
 import { PollBars, pollMeta, usePollResults } from '@/components/rally/Poll'
 import { REACTIONS, useReactions } from '@/lib/reactions'
@@ -90,6 +91,15 @@ export default function Present() {
     return (
       <div className="dark fixed inset-0 bg-[#07080c] text-white">
         <BallLoader className="h-full" label="발표 화면 준비 중" />
+      </div>
+    )
+  if (state.status === 'error')
+    return (
+      <div className="dark fixed inset-0 flex flex-col items-center justify-center gap-4 bg-[#07080c] text-white/70">
+        <p>발표 화면을 불러오지 못했어요. {errorMessage(state.error)}</p>
+        <button className="rounded-full px-4 py-2 text-sm text-white ring-1 ring-white/30 hover:ring-white/60" onClick={() => void state.refresh()}>
+          다시 시도
+        </button>
       </div>
     )
   if (!room) return <div className="dark fixed inset-0 flex items-center justify-center bg-[#07080c] text-white/70">강의를 찾을 수 없어요.</div>

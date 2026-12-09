@@ -410,6 +410,7 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
 
     // ---------- 실시간(12.1) ----------
     subscribeRoom(roomId, { onEvent, onStatus }: SubscribeOptions) {
+      let stopped = false
       onStatus?.('connecting')
       const relay =
         (table: RoomEvent['table']) =>
@@ -417,8 +418,11 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
           if (payload.eventType === 'DELETE') return
           onEvent({ table, type: payload.eventType, record: payload.new } as unknown as RoomEvent)
         }
+      // 주제 이름이 같으면 supabase-js 가 아직 정리 중인 이전 채널을 그대로 돌려줘서
+      // 다시 구독할 때 'cannot add postgres_changes callbacks after subscribe()' 로 화면이 멈춘다.
+      // 구독마다 고유한 이름을 쓴다(postgres_changes 는 이름과 상관없이 filter 로만 받는다).
       const channel = sb
-        .channel(`room:${roomId}`)
+        .channel(`room:${roomId}:${uuid()}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms', filter: `id=eq.${roomId}` }, relay('rooms'))
         .on('postgres_changes', { event: '*', schema: 'public', table: 'nodes', filter: `room_id=eq.${roomId}` }, relay('nodes'))
         .on(
@@ -432,12 +436,15 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
           relay('room_surveys'),
         )
         .subscribe((status) => {
+          if (stopped) return
           if (status === 'SUBSCRIBED') onStatus?.('live')
-          else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') onStatus?.('polling')
-          else if (status === 'CLOSED') onStatus?.('offline')
+          // 서버가 끊은 경우(CLOSED 포함)에도 5초 폴링으로 이어 가고, supabase-js 가 다시 붙으면 SUBSCRIBED 로 돌아온다.
+          else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED')
+            onStatus?.(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'polling')
         })
       return {
         unsubscribe() {
+          stopped = true
           void sb.removeChannel(channel)
         },
       }
