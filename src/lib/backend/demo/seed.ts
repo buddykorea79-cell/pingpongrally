@@ -1,6 +1,7 @@
 // 데모 모드 첫 실행 때 넣는 예시 데이터. 사람·기관 이름은 모두 가상이다.
 import type {
   Participant,
+  PrizeEntry,
   PingSet,
   RallyNode,
   Room,
@@ -14,7 +15,7 @@ import type {
 import { idb } from './idb'
 import { DEMO_HOST } from './constants'
 
-const SEED_VERSION = 5
+const SEED_VERSION = 6
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
@@ -228,6 +229,9 @@ async function seed() {
     controller_name: '핑퐁교육원',
     contact: '교육운영팀 02-000-0000',
     phone_purpose: '수료 안내 문자 발송',
+    prize_entry: 'open',
+    prize_token: 'beefcafe2026',
+    prize_collect_org: true,
     active_ping_id: null,
     present: { view: 'board', showQr: true, surveyShare: null },
     moderation_rev: 0,
@@ -467,6 +471,8 @@ async function seed() {
     status: 'closed',
     registration: 'closed',
     reg_token: 'e7a4c5b0d1f2',
+    prize_entry: 'off',
+    prize_token: 'a1b2c3d4e5f6',
     collect_phone: false,
     phone_purpose: '',
     active_ping_id: null,
@@ -521,8 +527,39 @@ async function seed() {
   await idb.putMany('room_members', [...members, ...pastMembers])
   await idb.putMany('participants', [...participants, ...pastParts])
   await idb.putMany('rosters', roster)
+  await idb.putMany('prize_entries', prizeEntries(live.id, started))
   await idb.putMany('nodes', [...nodes, ...pastNodes])
   await idb.putMany('poll_votes', votes)
   await idb.putMany('room_surveys', [preSurvey, postSurvey])
   await idb.putMany('survey_responses', preAnswers)
+}
+
+// 경품 추첨 체험용 응모자(가상 인물)
+const FAMILY = ['김', '이', '박', '최', '정', '강', '조', '윤', '장', '임', '한', '오', '서', '신', '권', '황', '안', '송', '류', '홍']
+const GIVEN = ['민준', '서연', '도윤', '하은', '시우', '지유', '주원', '서윤', '하준', '지아', '은우', '수아', '지호', '다은', '예준', '채원', '유준', '지민', '건우', '소율']
+const ORGS: [string, string[]][] = [
+  ['행정안전부', ['디지털정부국', '정보보호정책과', '공공데이터정책과']],
+  ['서울특별시', ['디지털정책과', '스마트도시담당관']],
+  ['한국지능정보사회진흥원', ['AI정책팀', '데이터기반팀']],
+  ['국민건강보험공단', ['정보보호부', '빅데이터실']],
+  ['세종특별자치시', ['자치행정과', '정보통신과']],
+]
+
+function prizeEntries(roomId: string, started: number): PrizeEntry[] {
+  return Array.from({ length: 48 }, (_, i) => {
+    const [org, depts] = ORGS[i % ORGS.length]
+    const at = new Date(started + (i + 1) * 31_000).toISOString()
+    const tail = String((i * 7919 + 1234) % 10000).padStart(4, '0')
+    return {
+      id: id('prz'),
+      room_id: roomId,
+      user_id: `sim-prize-${i}`,
+      org,
+      dept: depts[i % depts.length],
+      name: FAMILY[(i * 7) % FAMILY.length] + GIVEN[(i * 3 + Math.floor(i / FAMILY.length) * 7) % GIVEN.length],
+      phone: `010${String(1000 + ((i * 37) % 9000)).padStart(4, '0')}${tail}`,
+      consent_at: at,
+      created_at: at,
+    }
+  })
 }

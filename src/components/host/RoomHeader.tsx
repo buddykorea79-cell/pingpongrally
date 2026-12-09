@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router'
-import { BarChart3, Play, Settings2, UserCheck } from 'lucide-react'
+import { BarChart3, Gift, Play, Settings2, UserCheck } from 'lucide-react'
 import type { Room } from '@/lib/types'
 import { roomPhase } from '@/lib/hooks'
 import { cn } from '@/lib/utils'
@@ -24,6 +24,7 @@ export function RoomHeader({ room, actions, now }: { room: Room; actions?: React
     { to: `/host/rooms/${room.id}/manage`, label: '관리', icon: <Settings2 /> },
     { to: `/host/rooms/${room.id}/attendance`, label: '참석자 명단', icon: <UserCheck />, hidden: room.registration === 'off' },
     { to: `/host/rooms/${room.id}/surveys`, label: '설문 결과', icon: <BarChart3 /> },
+    { to: `/host/rooms/${room.id}/prize`, label: '경품 추첨', icon: <Gift /> },
   ].filter((t) => !t.hidden)
   return (
     <div className="border-b border-line bg-bg">

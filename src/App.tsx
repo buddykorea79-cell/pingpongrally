@@ -8,6 +8,7 @@ import Home from '@/pages/Home'
 // 교육생 화면은 가볍게, 강사·발표 화면은 필요할 때만 불러온다(설계서 5.4).
 const Join = lazy(() => import('@/pages/rally/Join'))
 const Register = lazy(() => import('@/pages/rally/Register'))
+const PrizeEnter = lazy(() => import('@/pages/rally/PrizeEnter'))
 const Rally = lazy(() => import('@/pages/rally/Rally'))
 const SurveyRespond = lazy(() => import('@/pages/rally/SurveyRespond'))
 const Me = lazy(() => import('@/pages/rally/Me'))
@@ -19,6 +20,7 @@ const Dashboard = lazy(() => import('@/pages/host/Dashboard'))
 const Control = lazy(() => import('@/pages/host/Control'))
 const Manage = lazy(() => import('@/pages/host/Manage'))
 const Attendance = lazy(() => import('@/pages/host/Attendance'))
+const Prize = lazy(() => import('@/pages/host/Prize'))
 const SurveyResults = lazy(() => import('@/pages/host/SurveyResults'))
 const TemplateEditor = lazy(() => import('@/pages/host/TemplateEditor'))
 const PingSetEditor = lazy(() => import('@/pages/host/PingSetEditor'))
@@ -45,6 +47,7 @@ export default function App() {
               <Route path="/" element={<Home />} />
               <Route path="/j/:code" element={<Join />} />
               <Route path="/reg/:token" element={<Register />} />
+              <Route path="/p/:token" element={<PrizeEnter />} />
               <Route path="/r/:roomId" element={<Rally />} />
               <Route path="/r/:roomId/survey/:surveyId" element={<SurveyRespond />} />
               <Route path="/r/:roomId/me" element={<Me />} />
@@ -55,6 +58,7 @@ export default function App() {
               <Route path="/host/rooms/:id" element={<RequireHost><Control /></RequireHost>} />
               <Route path="/host/rooms/:id/manage" element={<RequireHost><Manage /></RequireHost>} />
               <Route path="/host/rooms/:id/attendance" element={<RequireHost><Attendance /></RequireHost>} />
+              <Route path="/host/rooms/:id/prize" element={<RequireHost><Prize /></RequireHost>} />
               <Route path="/host/rooms/:id/surveys" element={<RequireHost><SurveyResults /></RequireHost>} />
               <Route path="/host/templates/:id" element={<RequireHost><TemplateEditor /></RequireHost>} />
               <Route path="/host/ping-sets/:id" element={<RequireHost><PingSetEditor /></RequireHost>} />

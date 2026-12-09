@@ -116,6 +116,21 @@ export function formatPhoneInput(raw: string): string {
 
 export const PHONE_RE = /^010-\d{4}-\d{4}$/
 
+/** 경품 응모 휴대폰 번호: 숫자만, 010·011·016~019 로 시작하는 10~11자리 */
+export const PRIZE_PHONE_RE = /^01[016789]\d{7,8}$/
+
+/** 숫자만 남긴다(최대 11자리) */
+export function digitsOnly(raw: string, max = 11): string {
+  return raw.replace(/\D/g, '').slice(0, max)
+}
+
+/** 01012345678 → 010-1234-5678 (보여 주기용) */
+export function formatPhoneDigits(d: string): string {
+  if (d.length === 11) return `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`
+  if (d.length === 10) return `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`
+  return d
+}
+
 export function isSafeUrl(url: string): boolean {
   try {
     const u = new URL(url)

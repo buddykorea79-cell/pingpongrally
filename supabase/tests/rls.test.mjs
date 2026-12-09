@@ -406,6 +406,47 @@ await ok('48시간 상한', async () => {
   return Math.round((new Date(r.expires_at) - new Date(r.started_at)) / 3600000)
 })
 await rejects('상한을 넘는 연장 거부', () => as('host', `select * from extend_room($1, 1)`, [room.id]), 'extension_limit')
+console.log('\n[경품 추첨]')
+let prize
+await ok('새 강의실은 응모를 받지 않음 + 응모 토큰', async () => {
+  const r = one(await as('host', `select prize_entry, prize_token, prize_collect_org from rooms where id = $1`, [room.id]))
+  if (r.prize_entry !== 'off' || !/^[0-9a-f]{12}$/.test(r.prize_token)) throw new Error(JSON.stringify(r))
+  prize = r
+  return [r.prize_entry, r.prize_collect_org]
+})
+await ok('응모를 받기 전에는 prize_lookup 이 null', async () => one(await as('s1', `select prize_lookup($1) r`, [prize.prize_token])).r)
+await ok('강사가 응모 열기', async () => one(await as('host', `update rooms set prize_entry = 'open' where id = $1 returning prize_entry`, [room.id])).prize_entry)
+await ok('prize_lookup → 공개 정보만', async () => {
+  const r = one(await as('s1', `select prize_lookup($1) r`, [prize.prize_token])).r
+  if ('prize_token' in r || 'host_id' in r) throw new Error('leak')
+  return [r.prize_entry, r.collect_org]
+})
+const entry = (o) => JSON.stringify({ org: '행안부', dept: '디지털국', name: '홍길동', phone: '01012345678', consent: true, ...o })
+await rejects('동의 없이 응모 거부', () => as('s1', `select enter_prize($1, $2::jsonb)`, [prize.prize_token, entry({ consent: false })]), 'consent_required')
+await rejects('휴대폰 숫자 형식 아니면 거부', () => as('s1', `select enter_prize($1, $2::jsonb)`, [prize.prize_token, entry({ phone: '0101234' })]), 'invalid_phone')
+await rejects('기관을 받을 때 기관 빈칸 거부', () => as('s1', `select enter_prize($1, $2::jsonb)`, [prize.prize_token, entry({ org: ' ' })]), 'prize_missing_fields')
+await ok('응모(하이픈은 숫자만 남김)', async () => one(await as('s1', `select (enter_prize($1, $2::jsonb)).phone p`, [prize.prize_token, entry({ phone: '010-1234-5678' })])).p)
+await ok('같은 사람이 다시 내면 고쳐 씀', async () => {
+  await as('s1', `select enter_prize($1, $2::jsonb)`, [prize.prize_token, entry({ name: '홍길순' })])
+  return (await as('host', `select count(*)::int n from prize_entries where room_id = $1`, [room.id])).rows[0].n
+})
+await rejects('다른 사람이 같은 번호로 응모 거부', () => as('s2', `select enter_prize($1, $2::jsonb)`, [prize.prize_token, entry({ name: '김철수' })]), 'prize_duplicate_phone')
+await ok('기관을 받지 않으면 기관은 비워 둠', async () => {
+  await as('host', `update rooms set prize_collect_org = false where id = $1`, [room.id])
+  const r = one(await as('s2', `select (enter_prize($1, $2::jsonb)).org o`, [prize.prize_token, entry({ org: '어딘가', phone: '01098765432', name: '김철수' })]))
+  await as('host', `update rooms set prize_collect_org = true where id = $1`, [room.id])
+  return r.o
+})
+await ok('응모자는 자기 것만 봄', async () => (await as('s2', `select * from prize_entries`)).rows.length)
+await rejects('응모자가 직접 insert 불가', () => as('s2', `insert into prize_entries (room_id, user_id, dept, name, phone, consent_at) values ($1, $2, 'a', 'b', '01011112222', now())`, [room.id, U.s2]), '')
+await ok('다른 강사는 응모자 명단을 못 봄', async () => (await as('other', `select * from prize_entries`)).rows.length)
+await ok('강사가 추첨 차수 저장', async () => {
+  const r = one(await as('host', `insert into prize_draws (room_id, round_no, label, winner_count, method, winners) values ($1, 1, '1차', 1, 'lotto', '[{"entry_id":"x","order":1}]') returning round_no`, [room.id]))
+  return r.round_no
+})
+await rejects('같은 차수 번호는 한 번만', () => as('host', `insert into prize_draws (room_id, round_no, winner_count, method) values ($1, 1, 1, 'lotto')`, [room.id]), 'prize_draws_round_uniq')
+await ok('응모자·다른 강사는 추첨 기록을 못 봄', async () => (await as('s1', `select * from prize_draws`)).rows.length + (await as('other', `select * from prize_draws`)).rows.length)
+
 await ok('close_room → 종료, 7일 뒤 파기', async () => {
   const r = one(await as('host', `select * from close_room($1)`, [room.id]))
   return [r.status, Math.round((new Date(r.purge_pii_at) - new Date(r.closed_at)) / 86400000)]
@@ -417,6 +458,7 @@ await ok('종료 후 입장 불가(null)', async () => {
   return null
 })
 await ok('종료하면 등록 폼도 마감', async () => one(await as('host', `select registration from rooms where id = $1`, [room.id])).registration)
+await ok('종료하면 경품 응모도 마감', async () => one(await as('host', `select prize_entry from rooms where id = $1`, [room.id])).prize_entry)
 await rejects('종료 후 링크 등록 불가', () => as('s2', `select register_by_token($1, $2::jsonb)`, [room.reg_token, JSON.stringify({ org: 'a', dept: 'b', name: 'c', consent_required: true })]), 'registration_closed')
 await ok('종료 후에는 새 강의실을 만들 수 있음', async () => {
   const r = one(await as('host', `insert into rooms (title) values ('다음 강의') returning id, status`))
@@ -426,7 +468,10 @@ await ok('종료 후에는 새 강의실을 만들 수 있음', async () => {
 await ok('설문 자동 닫힘', async () => one(await as('host', `select status from room_surveys where id = $1`, [rs.id])).status)
 await ok('purge_pii_now', async () => {
   await as('host', `select purge_pii_now($1)`, [room.id])
-  return (await as('host', `select count(*)::int n from participants`)).rows[0].n
+  const a = (await as('host', `select count(*)::int n from participants`)).rows[0].n
+  const b = (await as('host', `select count(*)::int n from prize_entries`)).rows[0].n
+  const c = (await as('host', `select count(*)::int n from prize_draws`)).rows[0].n
+  return a + b + c
 })
 await ok('종료된 강의실은 강사도 삭제 불가(파기로만)', async () => {
   const r = await as('host', `delete from rooms where id = $1`, [room.id])

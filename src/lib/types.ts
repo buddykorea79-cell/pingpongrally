@@ -37,6 +37,12 @@ export interface Room {
   contact: string
   /** 휴대폰 번호 수집 목적 */
   phone_purpose: string
+  /** 경품 추첨 응모: off(안 받음) → open(받는 중) → closed(마감) */
+  prize_entry: RegistrationStatus
+  /** 경품 응모 링크(/p/:token)용 토큰 */
+  prize_token: string
+  /** 응모 폼에서 소속 기관을 받을지 */
+  prize_collect_org: boolean
   active_ping_id: string | null
   present: PresentState
   /** 숨김 처리 등으로 교육생이 전체를 다시 불러와야 할 때 올라가는 번호 */
@@ -270,3 +276,71 @@ export type RoomEvent =
   | { table: 'room_surveys'; type: 'INSERT' | 'UPDATE'; record: RoomSurvey }
 
 export type ConnectionState = 'connecting' | 'live' | 'polling' | 'offline'
+
+// ---------------------------------------------------------------------------
+// 경품 추첨
+// ---------------------------------------------------------------------------
+
+/** 응모 링크(/p/:token)로 조회하는 공개 정보 */
+export interface PrizeLookup {
+  room_id: string
+  title: string
+  room_status: RoomStatus
+  prize_entry: RegistrationStatus
+  collect_org: boolean
+  controller_name: string
+  contact: string
+  purge_pii_at: string | null
+}
+
+/** 경품 응모자. 휴대폰 번호는 숫자만(01012345678) */
+export interface PrizeEntry {
+  id: string
+  room_id: string
+  user_id: string
+  org: string
+  dept: string
+  name: string
+  phone: string
+  consent_at: string
+  created_at: string
+}
+
+export interface PrizeEntryInput {
+  org: string
+  dept: string
+  name: string
+  phone: string
+  consent: boolean
+}
+
+export type DrawMethod = 'lotto' | 'cards' | 'survival'
+export type DrawProgress = 'manual' | 'auto'
+
+/** 당첨 기록. 이름·번호는 화면용으로 가린 값만 남긴다(원본은 응모자 명단에서 entry_id 로 찾는다). */
+export interface PrizeWinner {
+  entry_id: string
+  order: number
+  name_masked: string
+  last4: string
+  status: 'won' | 'cancelled'
+  /** 재추첨으로 뽑혔다면, 취소된 당첨자의 순번 */
+  replacement_for?: number | null
+}
+
+export interface PrizeDraw {
+  id: string
+  room_id: string
+  round_no: number
+  label: string
+  prize: string
+  winner_count: number
+  method: DrawMethod
+  progress: DrawProgress
+  exclude_prev: boolean
+  pool_size: number
+  winners: PrizeWinner[]
+  drawn_at: string
+}
+
+export type NewPrizeDraw = Omit<PrizeDraw, 'id' | 'drawn_at'>

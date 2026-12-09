@@ -1,9 +1,9 @@
 // 엑셀 내보내기(출석부·설문 결과). ExcelJS 는 무거우므로 필요할 때만 불러온다.
-import type { Room, RoomSurvey, SurveyResultRow } from '../types'
+import type { PrizeDraw, PrizeEntry, Room, RoomSurvey, SurveyResultRow } from '../types'
 import type { AttendanceRow } from '../attendance'
 import { STATUS_LABEL } from '../attendance'
 import { answerText } from '@/components/survey/SurveyForm'
-import { downloadBlob, formatDateTime, maskPhone, safeFileName, todayStamp } from '../utils'
+import { downloadBlob, formatDateTime, formatPhoneDigits, maskPhone, safeFileName, todayStamp } from '../utils'
 
 type Workbook = import('exceljs').Workbook
 type Worksheet = import('exceljs').Worksheet
@@ -158,4 +158,101 @@ export async function downloadSurveyResults(room: Room, survey: RoomSurvey, rows
   })
   const pii = !survey.anonymous
   await save(wb, `설문결과_${safeFileName(survey.title)}_${safeFileName(room.title)}_${todayStamp()}${pii ? '_개인정보 포함' : ''}.xlsx`)
+}
+
+// ---------------------------------------------------------------------------
+// 경품 추첨
+// ---------------------------------------------------------------------------
+function privacySheet(wb: Workbook, room: Room, what: string) {
+  const info = wb.addWorksheet('안내')
+  info.columns = [{ width: 90 }]
+  ;[
+    `강의: ${room.title}`,
+    `내보낸 시각: ${formatDateTime(new Date().toISOString(), { withYear: true })}`,
+    '',
+    `이 파일에는 ${what} 개인정보가 들어 있습니다.`,
+    '· 경품 추첨·전달 목적 외에는 쓰지 말고, 경품 전달이 끝나면 지워 주세요.',
+    '· 메일·메신저로 보낼 때는 암호를 걸고, 공용 폴더에 두지 마세요.',
+    `· 서버의 원본은 ${formatDateTime(room.purge_pii_at, { withYear: true })}에 자동 파기됩니다.`,
+  ].forEach((t, i) => {
+    info.addRow([t])
+    if (i === 3) info.getRow(i + 1).font = { bold: true, color: { argb: 'FFE5484D' } }
+  })
+}
+
+const phoneCell = (digits: string, full: boolean) => {
+  const f = formatPhoneDigits(digits)
+  return full ? f : f.replace(/-(\d{3,4})-/, (_, m: string) => `-${'*'.repeat(m.length)}-`)
+}
+
+/** 응모자 명단 */
+export async function downloadPrizeEntries(room: Room, entries: PrizeEntry[], opts: { collectOrg: boolean; fullPhone: boolean; wonIds: Set<string> }) {
+  const wb = await newBook()
+  const ws = wb.addWorksheet('응모자 명단')
+  ws.columns = [
+    { header: '응모번호', key: 'no', width: 10 },
+    ...(opts.collectOrg ? [{ header: '소속 기관', key: 'org', width: 22 }] : []),
+    { header: '부서', key: 'dept', width: 20 },
+    { header: '성명', key: 'name', width: 12 },
+    { header: '휴대폰', key: 'phone', width: 16 },
+    { header: '추첨번호(뒷 4자리)', key: 'last4', width: 18 },
+    { header: '당첨', key: 'won', width: 8 },
+    { header: '응모 시각', key: 'at', width: 22 },
+    { header: '개인정보 동의', key: 'consent', width: 22 },
+  ]
+  styleHeader(ws)
+  entries.forEach((e, i) => {
+    ws.addRow({
+      no: i + 1,
+      org: e.org,
+      dept: e.dept,
+      name: e.name,
+      phone: phoneCell(e.phone, opts.fullPhone),
+      last4: e.phone.slice(-4),
+      won: opts.wonIds.has(e.id) ? '당첨' : '',
+      at: formatDateTime(e.created_at, { withYear: true }),
+      consent: `동의 ${formatDateTime(e.consent_at, { withYear: true })}`,
+    })
+  })
+  privacySheet(wb, room, '응모자의')
+  await save(wb, `경품응모자_${safeFileName(room.title)}_${todayStamp()}_개인정보 포함.xlsx`)
+}
+
+/** 당첨자 명단(모든 차수) */
+export async function downloadPrizeWinners(room: Room, draws: PrizeDraw[], entries: PrizeEntry[], opts: { fullPhone: boolean }) {
+  const byId = new Map(entries.map((e) => [e.id, e]))
+  const wb = await newBook()
+  const ws = wb.addWorksheet('당첨자')
+  ws.columns = [
+    { header: '차수', key: 'round', width: 10 },
+    { header: '경품', key: 'prize', width: 22 },
+    { header: '순번', key: 'order', width: 8 },
+    { header: '상태', key: 'status', width: 14 },
+    { header: '소속 기관', key: 'org', width: 22 },
+    { header: '부서', key: 'dept', width: 20 },
+    { header: '성명', key: 'name', width: 12 },
+    { header: '휴대폰', key: 'phone', width: 16 },
+    { header: '추첨번호', key: 'last4', width: 10 },
+    { header: '추첨 시각', key: 'at', width: 22 },
+  ]
+  styleHeader(ws)
+  for (const d of [...draws].sort((a, b) => a.round_no - b.round_no)) {
+    for (const w of [...d.winners].sort((a, b) => a.order - b.order)) {
+      const e = byId.get(w.entry_id)
+      ws.addRow({
+        round: d.label,
+        prize: d.prize,
+        order: w.order,
+        status: w.status === 'cancelled' ? '불참·취소' : w.replacement_for ? `재추첨(${w.replacement_for}번 대신)` : '당첨',
+        org: e?.org ?? '',
+        dept: e?.dept ?? '',
+        name: e?.name ?? `${w.name_masked} (응모 취소됨)`,
+        phone: e ? phoneCell(e.phone, opts.fullPhone) : '',
+        last4: w.last4,
+        at: formatDateTime(d.drawn_at, { withYear: true }),
+      })
+    }
+  }
+  privacySheet(wb, room, '당첨자의')
+  await save(wb, `경품당첨자_${safeFileName(room.title)}_${todayStamp()}_개인정보 포함.xlsx`)
 }
