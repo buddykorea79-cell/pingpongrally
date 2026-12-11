@@ -884,7 +884,14 @@ export function createDemoBackend(): Backend {
     async purgePiiNow(roomId) {
       const a = await actor()
       if (!(await isHost(roomId, a.userId))) throw new AppError('not_allowed')
-      const surveyIds = new Set((await idb.all<RoomSurvey>('room_surveys')).filter((s) => s.room_id === roomId).map((s) => s.id))
+      const roomSurveys = (await idb.all<RoomSurvey>('room_surveys')).filter((s) => s.room_id === roomId)
+      // 응답을 지우면서 열려 있는 만족도 링크도 닫는다.
+      for (const s of roomSurveys.filter((x) => linkOpen(x))) {
+        const closed = { ...s, link_until: now(), status: 'closed' as const, closes_at: now() }
+        await idb.put('room_surveys', closed)
+        emit({ room_id: roomId, table: 'room_surveys', type: 'UPDATE', record: closed })
+      }
+      const surveyIds = new Set(roomSurveys.map((s) => s.id))
       await idb.delWhere<SurveyResponse & { id: string }>('survey_responses', (s) => surveyIds.has(s.room_survey_id))
       await idb.delWhere<Participant>('participants', (p) => p.room_id === roomId)
       await idb.delWhere<RosterEntry>('rosters', (p) => p.room_id === roomId)
