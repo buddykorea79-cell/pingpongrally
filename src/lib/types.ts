@@ -222,6 +222,50 @@ export interface RoomSurvey {
   opens_at: string | null
   closes_at: string | null
   created_at: string
+  /** 만족도 조사 링크(/s/:token). 서버가 정한다 */
+  link_token?: string
+  /** 링크로 응답을 받는 기한. null 이면 링크를 연 적 없음, 지난 시각이면 닫힘 */
+  link_until?: string | null
+}
+
+/** 링크(/s/:token)로 연 설문: 응답자에게 보여 줄 공개 정보만 */
+export interface SurveyLinkLookup {
+  id: string
+  title: string
+  description: string
+  questions: SurveyQuestion[]
+  anonymous: boolean
+  open: boolean
+  link_until: string | null
+  room_title: string
+  controller_name: string
+  contact: string
+  mine: { answers: Record<string, SurveyAnswer>; submitted_at: string } | null
+}
+
+/** 문자 자동 발송(SOLAPI) 설정 상태 */
+export interface SmsStatus {
+  configured: boolean
+  sender: string | null
+  /** 데모 모드: 실제로 보내지 않는다 */
+  demo?: boolean
+}
+
+export interface SmsSendInput {
+  roomSurveyId: string
+  message: string
+  /** 강사가 직접 넣은 번호 */
+  phones: string[]
+  /** 등록 때 휴대폰 번호를 남긴 참석자에게도 보낸다 */
+  includeParticipants: boolean
+}
+
+export interface SmsSendResult {
+  requested: number
+  accepted: number
+  failed: number
+  type: 'SMS' | 'LMS'
+  failures: { to: string; reason: string }[]
 }
 
 export type SurveyAnswer = string | string[] | number | { choice: string; other?: string } | null

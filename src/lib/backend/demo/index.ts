@@ -31,6 +31,7 @@ import type {
   SurveyTiming,
   ReactionCounts,
   ReactionKind,
+  SurveyLinkLookup,
 } from '../../types'
 import { AppError } from '../../errors'
 import { normalizeCode, PRIZE_PHONE_RE, randomCode, uuid } from '../../utils'
@@ -62,7 +63,7 @@ const plus = (iso: string | Date, ms: number) => new Date(new Date(iso).getTime(
 // 세션: /j/·/r/·/reg/·/p/ 경로는 탭별 교육생, 나머지는 강사 세션을 쓴다.
 // ---------------------------------------------------------------------------
 function isGuestContext() {
-  return /^\/(j|r|reg|p)(\/|$)/.test(location.pathname)
+  return /^\/(j|r|reg|p|s)(\/|$)/.test(location.pathname)
 }
 
 /** 데모 강사 계정: 같은 이메일이면 같은 계정(가입 겸용 로그인 흉내) */
@@ -160,11 +161,24 @@ async function refreshExpiry(r: Room): Promise<Room> {
       updated_at: now(),
     }
     await idb.put('rooms', next)
-    const surveys = (await idb.all<RoomSurvey>('room_surveys')).filter((s) => s.room_id === r.id && s.status === 'open')
+    const surveys = (await idb.all<RoomSurvey>('room_surveys')).filter((s) => s.room_id === r.id && s.status === 'open' && !linkOpen(s))
     await idb.putMany('room_surveys', surveys.map((s) => ({ ...s, status: 'closed' as const, closes_at: now() })))
     return next
   }
   return r
+}
+
+/** 만족도 조사 링크가 지금 열려 있는지(서버: status='open' and link_until > now()) */
+function linkOpen(s: RoomSurvey): boolean {
+  return s.status === 'open' && !!s.link_until && new Date(s.link_until).getTime() > Date.now()
+}
+
+/** 링크 기능 이전에 만든 데모 설문에 토큰을 채운다 */
+async function withLinkToken(s: RoomSurvey): Promise<RoomSurvey> {
+  if (s.link_token) return s
+  const next = { ...s, link_token: newRegToken(), link_until: s.link_until ?? null }
+  await idb.put('room_surveys', next)
+  return next
 }
 
 function roomOpen(r: Room | undefined): boolean {
@@ -505,6 +519,8 @@ async function attachSurveyTo(roomId: string, tpl: SurveyTemplate, timing: Surve
     opens_at: status === 'open' ? now() : null,
     closes_at: null,
     created_at: now(),
+    link_token: newRegToken(),
+    link_until: null,
   }
   await idb.put('room_surveys', s)
   emit({ room_id: roomId, table: 'room_surveys', type: 'INSERT', record: s })
@@ -758,7 +774,14 @@ export function createDemoBackend(): Backend {
         },
         true,
       )
-      const surveys = (await idb.all<RoomSurvey>('room_surveys')).filter((s) => s.room_id === roomId && s.status === 'open')
+      // 링크가 열려 있는 설문(만족도 조사)은 강의를 끝내도 닫지 않고, 기한만 파기 시각에 맞춘다.
+      const roomSurveys = (await idb.all<RoomSurvey>('room_surveys')).filter((s) => s.room_id === roomId)
+      for (const s of roomSurveys.filter((x) => linkOpen(x) && next.purge_pii_at && x.link_until! > next.purge_pii_at)) {
+        const capped = { ...s, link_until: next.purge_pii_at }
+        await idb.put('room_surveys', capped)
+        emit({ room_id: roomId, table: 'room_surveys', type: 'UPDATE', record: capped })
+      }
+      const surveys = roomSurveys.filter((s) => s.status === 'open' && !linkOpen(s))
       for (const s of surveys) {
         const closed = { ...s, status: 'closed' as const, closes_at: t }
         await idb.put('room_surveys', closed)
@@ -1066,9 +1089,8 @@ export function createDemoBackend(): Backend {
       const a = await actor()
       if (!(await canSeeRoom(roomId, a.userId))) return []
       await getRoomRaw(roomId)
-      return (await idb.all<RoomSurvey>('room_surveys'))
-        .filter((s) => s.room_id === roomId)
-        .sort((x, y) => x.created_at.localeCompare(y.created_at))
+      const list = (await idb.all<RoomSurvey>('room_surveys')).filter((s) => s.room_id === roomId)
+      return (await Promise.all(list.map(withLinkToken))).sort((x, y) => x.created_at.localeCompare(y.created_at))
     },
     async attachSurvey(roomId, templateId, timing, anonymous) {
       const a = await actor()
@@ -1088,6 +1110,8 @@ export function createDemoBackend(): Backend {
         opens_at: patch.status === 'open' ? now() : s.opens_at,
         closes_at: patch.status === 'closed' ? now() : s.closes_at,
       }
+      // 설문을 닫으면 링크도 닫는다.
+      if (patch.status === 'closed' && linkOpen(s)) next.link_until = now()
       await idb.put('room_surveys', next)
       emit({ room_id: s.room_id, table: 'room_surveys', type: 'UPDATE', record: next })
       return next
@@ -1133,6 +1157,85 @@ export function createDemoBackend(): Backend {
             respondent: { nickname: m?.nickname ?? null, org: p?.org ?? null, dept: p?.dept ?? null, name: p?.name ?? null },
           }
         })
+    },
+
+    // ---------- 만족도 조사 링크·문자 ----------
+    async setSurveyLink(roomSurveyId, days) {
+      const a = await actor()
+      const raw = await idb.get<RoomSurvey>('room_surveys', roomSurveyId)
+      if (!raw || !(await isHost(raw.room_id, a.userId))) throw new AppError('not_allowed')
+      const s = await withLinkToken(raw)
+      const r = await getRoomRaw(s.room_id)
+      let next: RoomSurvey
+      if (days > 0) {
+        if (!r || r.status === 'draft' || !r.purge_pii_at) throw new AppError('room_not_started')
+        const until = Math.min(Date.now() + Math.min(days, 14) * 86_400_000, new Date(r.purge_pii_at).getTime())
+        if (until <= Date.now()) throw new AppError('link_expired')
+        next = { ...s, link_until: new Date(until).toISOString() }
+        if (s.status !== 'open') next = { ...next, status: 'open', opens_at: now(), closes_at: null }
+      } else {
+        next = { ...s, link_until: new Date(Date.now() - 1000).toISOString() }
+        // 강의가 끝난 뒤 링크를 닫으면 설문도 닫는다(서버는 만료 작업이 닫음).
+        if (r && r.status === 'closed' && s.status === 'open') next = { ...next, status: 'closed', closes_at: now() }
+      }
+      await idb.put('room_surveys', next)
+      emit({ room_id: s.room_id, table: 'room_surveys', type: 'UPDATE', record: next })
+      return next
+    },
+    async lookupSurveyLink(token) {
+      await init()
+      const a = await actor()
+      const t = token.trim().toLowerCase()
+      const s = (await idb.all<RoomSurvey>('room_surveys')).find((x) => x.link_token === t && x.link_until)
+      if (!s) return null
+      const r = await getRoomRaw(s.room_id)
+      if (!r) return null
+      const mine = (await idb.all<SurveyResponse>('survey_responses')).find((x) => x.room_survey_id === s.id && x.user_id === a.userId)
+      const out: SurveyLinkLookup = {
+        id: s.id,
+        title: s.title,
+        description: s.description,
+        questions: s.questions,
+        anonymous: s.anonymous,
+        open: linkOpen(s),
+        link_until: s.link_until ?? null,
+        room_title: r.title,
+        controller_name: r.controller_name,
+        contact: r.contact,
+        mine: mine ? { answers: mine.answers, submitted_at: mine.submitted_at } : null,
+      }
+      return out
+    },
+    async submitSurveyLink(token, answers) {
+      const a = await actor()
+      const t = token.trim().toLowerCase()
+      const s = (await idb.all<RoomSurvey>('room_surveys')).find((x) => x.link_token === t && x.link_until)
+      if (!s) throw new AppError('survey_not_found')
+      if (!linkOpen(s)) throw new AppError('survey_closed')
+      const prev = (await idb.all<SurveyResponse & { room_id: string }>('survey_responses')).find((r) => r.room_survey_id === s.id && r.user_id === a.userId)
+      const row = { id: prev?.id ?? uuid(), room_survey_id: s.id, room_id: s.room_id, user_id: a.userId, answers, submitted_at: now() }
+      await idb.put('survey_responses', row)
+      return row
+    },
+    async smsStatus() {
+      return { configured: true, sender: '데모', demo: true }
+    },
+    async sendSurveySms(input) {
+      const a = await actor()
+      const s = await idb.get<RoomSurvey>('room_surveys', input.roomSurveyId)
+      if (!s || !(await isHost(s.room_id, a.userId))) throw new AppError('not_allowed')
+      if (!linkOpen(s)) throw new AppError('survey_link_closed')
+      if (!s.link_token || !input.message.includes(s.link_token)) throw new AppError('sms_link_missing')
+      const set = new Set<string>()
+      if (input.includeParticipants) {
+        for (const p of await idb.all<Participant>('participants')) if (p.room_id === s.room_id && p.phone) set.add(p.phone.replace(/[^0-9]/g, ''))
+      }
+      for (const p of input.phones) set.add(p.replace(/[^0-9]/g, ''))
+      const to = [...set].filter((p) => PRIZE_PHONE_RE.test(p))
+      if (!to.length) throw new AppError('sms_no_recipients')
+      if (to.length > 500) throw new AppError('sms_too_many')
+      const bytes = [...input.message].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x7f ? 2 : 1), 0)
+      return { requested: to.length, accepted: to.length, failed: 0, type: bytes > 90 ? 'LMS' : 'SMS', failures: [] }
     },
 
     // ---------- 핑 세트 ----------

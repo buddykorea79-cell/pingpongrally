@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   ArrowRight,
@@ -75,6 +75,7 @@ export function StatusCard({ room, now, pingCount, surveyCount, onChange }: { ro
   const [qrOpen, setQrOpen] = useState(false)
   const [regBusy, setRegBusy] = useState(false)
   const [regSetupOpen, setRegSetupOpen] = useState(false)
+  const nav = useNavigate()
   const phase = roomPhase(room, now)
 
   async function start() {
@@ -106,7 +107,7 @@ export function StatusCard({ room, now, pingCount, surveyCount, onChange }: { ro
   async function close() {
     const ok = await confirm({
       title: '강의를 지금 종료할까요?',
-      description: '교육생은 더 이상 글을 쓸 수 없고 읽기만 할 수 있어요. 열린 설문과 참석자 등록도 마감돼요. 종료하면 새 강의를 만들 수 있어요.',
+      description: '교육생은 더 이상 글을 쓸 수 없고 읽기만 할 수 있어요. 열린 설문과 참석자 등록도 마감돼요(링크를 연 만족도 조사는 기한까지 계속 받아요). 종료하면 새 강의를 만들 수 있어요.',
       confirmText: '즉시 종료',
       tone: 'danger',
     })
@@ -115,8 +116,17 @@ export function StatusCard({ room, now, pingCount, surveyCount, onChange }: { ro
       onChange(await backend.closeRoom(room.id))
       toast.show('강의를 종료했어요. 48시간 안에 내보내기를 마쳐 주세요.')
     } catch (e) {
-      toast.show(errorMessage(e), 'danger')
+      return toast.show(errorMessage(e), 'danger')
     }
+    // 교육 종료 시: 만족도 조사 링크를 문자로 보낼지 묻는다.
+    const send = await confirm({
+      title: '만족도 조사를 보낼까요?',
+      description: '교육생에게 만족도 조사 링크를 문자로 보내요. 링크는 7일 동안 열려 있고, 강의실에 들어오지 않은 분도 답할 수 있어요. 사후 설문이 없으면 기본 만족도 조사지를 붙일 수 있어요.',
+      confirmText: '만족도 조사 보내기',
+      cancelText: '나중에',
+      tone: 'primary',
+    })
+    if (send) nav(`/host/rooms/${room.id}/manage?satisfaction=send#satisfaction`)
   }
 
   if (phase === 'draft') {
@@ -163,6 +173,15 @@ export function StatusCard({ room, now, pingCount, surveyCount, onChange }: { ro
           <PurgeRow label="글·파일 자동 삭제" at={room.purge_content_at} left={contentLeft} />
           {room.registration !== 'off' && <PurgeRow label="등록·설문 정보 파기" at={room.purge_pii_at} left={piiLeft} />}
         </div>
+        <Link
+          to={`/host/rooms/${room.id}/manage#satisfaction`}
+          className="mt-4 flex items-center justify-between rounded-lg bg-surface-2 px-3.5 py-2.5 text-[13.5px] ring-1 ring-inset ring-line transition hover:ring-fg-3/60"
+        >
+          <span className="flex items-center gap-2">
+            <Send className="size-4 stroke-[1.5] text-fg-3" /> 만족도 조사 문자 보내기
+          </span>
+          <ArrowRight className="size-4 stroke-[1.5] text-fg-3" />
+        </Link>
         {contentLeft > 0 && (
           <Callout tone="warning" className="mt-4" icon={<Hourglass />}>
             삭제되기 전에 아래 [내보내기]로 ZIP·Markdown·엑셀을 받아 두세요.
@@ -654,7 +673,11 @@ export function SurveysCard({ room, surveys, onPresent, compact }: { room: Room;
                   {TIMING_LABEL[s.timing]}
                 </Badge>
                 <span className="min-w-0 flex-1 truncate text-[13px]">{s.title}</span>
-                {s.status === 'open' ? (
+                {s.status === 'open' && s.link_until && new Date(s.link_until).getTime() > Date.now() ? (
+                  <Badge tone="success" size="sm">
+                    링크 받는 중
+                  </Badge>
+                ) : s.status === 'open' ? (
                   <Badge tone="success" size="sm">
                     열림
                   </Badge>
