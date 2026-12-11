@@ -63,6 +63,7 @@ export default function Control() {
   const allPings = useMemo(() => indexRally(nodes, { includeHidden: true }).pings, [nodes])
   const selected = (selectedId && idx.byId.get(selectedId)) || (room?.active_ping_id && idx.byId.get(room.active_ping_id)) || allPings[0] || null
 
+  const unseen = useUnseenPongs(id, nodes, selected?.id ?? null)
   const colors = useMemo(() => new Map(members.map((m) => [m.user_id, m.color])), [members])
   const colorOf = useCallback((uid: string) => colors.get(uid), [colors])
 
@@ -293,6 +294,9 @@ export default function Control() {
                   )}
                 >
                   {isFocus && <span className={cn('absolute inset-y-0 left-0 w-0.5', p.type === 'poll' ? 'bg-poll-500' : 'bg-ping-500')} />}
+                  {!isFocus && !isSel && unseen.has(p.id) && (
+                    <span className="absolute right-2 top-2 size-1.5 rounded-full bg-ping-500" title="아직 안 본 퐁이 있어요" aria-label="아직 안 본 퐁이 있어요" />
+                  )}
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-[11px] font-bold text-fg-3">{String(i + 1).padStart(2, '0')}</span>
                     {p.type === 'poll' ? (
@@ -709,4 +713,68 @@ function PollLive({ ping }: { ping: RallyNode }) {
       <p className="mt-4 text-xs text-fg-3">누가 어디에 투표했는지는 강사에게도 보이지 않아요.</p>
     </section>
   )
+}
+
+/**
+ * 강사가 아직 안 본 퐁이 달린 핑을 찾는다(이 기기 기준, localStorage).
+ * 진행 화면에서 핑을 열어 두고 있는 동안 달린 퐁은 본 것으로 친다.
+ * 이 기기에서 강의를 처음 열 때 이미 있던 퐁은 본 것으로 시작한다.
+ */
+function useUnseenPongs(roomId: string | undefined, nodes: RallyNode[], viewingId: string | null) {
+  const key = roomId ? `ppr:seen-pongs:${roomId}` : null
+  const [seen, setSeen] = useState<{ since: string; pings: Record<string, string> } | null>(null)
+  useEffect(() => {
+    if (!key) return
+    let v: { since: string; pings: Record<string, string> } | null = null
+    try {
+      v = JSON.parse(localStorage.getItem(key) ?? 'null')
+    } catch {
+      v = null
+    }
+    if (!v || typeof v.since !== 'string') v = { since: new Date().toISOString(), pings: {} }
+    setSeen(v)
+  }, [key])
+  const latest = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const n of nodes) {
+      if (n.type !== 'pong' || !n.parent_id || n.is_hidden || n.is_host) continue
+      const cur = m.get(n.parent_id)
+      if (!cur || n.created_at > cur) m.set(n.parent_id, n.created_at)
+    }
+    return m
+  }, [nodes])
+  // 열어 둔 핑의 퐁은 본 것으로 기록
+  const viewingLatest = viewingId ? latest.get(viewingId) : undefined
+  useEffect(() => {
+    if (!key || !viewingId || !viewingLatest) return
+    setSeen((s) => {
+      if (!s || (s.pings[viewingId] ?? '') >= viewingLatest) return s
+      const next = { ...s, pings: { ...s.pings, [viewingId]: viewingLatest } }
+      try {
+        localStorage.setItem(key, JSON.stringify(next))
+      } catch {
+        /* 저장 공간이 없으면 이번 화면에서만 기억 */
+      }
+      return next
+    })
+  }, [key, viewingId, viewingLatest])
+  // 처음 연 시각을 저장해 두어야 새로고침해도 기준이 유지된다
+  useEffect(() => {
+    if (!key || !seen) return
+    try {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(seen))
+    } catch {
+      /* 무시 */
+    }
+  }, [key, seen])
+  return useMemo(() => {
+    const out = new Set<string>()
+    if (!seen) return out
+    for (const [pingId, at] of latest) {
+      const mark = seen.pings[pingId] ?? ''
+      const base = mark > seen.since ? mark : seen.since
+      if (at > base) out.add(pingId)
+    }
+    return out
+  }, [latest, seen])
 }
