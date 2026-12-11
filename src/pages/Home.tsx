@@ -60,7 +60,7 @@ export default function Home() {
             <h1 className="mt-7 text-[52px] font-extralight leading-[1.02] tracking-[-0.055em] text-white sm:text-[84px] lg:text-[96px]">
               질문은 <span className="text-ping-500">핑</span>,
               <br />
-              답은 <span className="bg-gradient-to-r from-pong-300 to-pong-500 bg-clip-text text-transparent">퐁</span>.
+              답변은 <span className="bg-gradient-to-r from-pong-300 to-pong-500 bg-clip-text text-transparent">퐁</span>.
             </h1>
             <p className="mt-8 max-w-[520px] text-[17px] leading-[1.75] text-white/60 sm:text-[19px]">
               강사가 던진 질문이 교육생 휴대폰으로 날아가고, 답은 다시 스크린으로 돌아와요. 강의실 전체가 한 번의 랠리가 됩니다.

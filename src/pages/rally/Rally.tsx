@@ -521,7 +521,7 @@ export default function Rally() {
                       onChange={setSort}
                       options={[
                         { value: 'latest', label: '최신순' },
-                        { value: 'replies', label: '리플 많은 순' },
+                        { value: 'replies', label: '댓글 많은 순' },
                       ]}
                     />
                   </div>
