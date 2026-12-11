@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ArrowRight, ArrowUpRight, BarChart3, MessageCircle, QrCode, Sparkles } from 'lucide-react'
 import { Logo } from '@/components/ui/Display'
+import { GoogleIcon } from '@/components/ui/GoogleIcon'
 import { CodeInput } from '@/components/rally/CodeInput'
 import { isDemo } from '@/lib/backend'
 import { useDocumentTitle } from '@/lib/hooks'
@@ -47,8 +48,9 @@ export default function Home() {
 
       {/* 첫 화면 */}
       <main className="relative z-10">
-        <section className="mx-auto grid w-full max-w-[1200px] items-center gap-14 px-5 pb-20 pt-10 sm:px-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)] lg:gap-16 lg:pb-28 lg:pt-16">
-          <div className="animate-fade-up">
+        {/* 모바일: 소개 → 참여하기 → 강의 열기 순서. 넓은 화면: 왼쪽에 소개·강의 열기, 오른쪽에 참여하기 */}
+        <section className="mx-auto grid w-full max-w-[1200px] gap-y-10 px-5 pb-20 pt-10 sm:px-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)] lg:gap-x-16 lg:pb-28 lg:pt-16">
+          <div className="animate-fade-up lg:col-start-1 lg:row-start-1 lg:self-end">
             <p className="inline-flex items-center gap-2 rounded-full bg-white/[0.04] py-1.5 pl-2 pr-3.5 text-[12.5px] text-white/60 ring-1 ring-inset ring-white/10">
               <span className="flex size-5 items-center justify-center rounded-full bg-ping-500/15">
                 <span className="size-1.5 rounded-full bg-ping-500" />
@@ -63,27 +65,38 @@ export default function Home() {
             <p className="mt-8 max-w-[520px] text-[17px] leading-[1.75] text-white/60 sm:text-[19px]">
               강사가 던진 질문이 교육생 휴대폰으로 날아가고, 답은 다시 스크린으로 돌아와요. 강의실 전체가 한 번의 랠리가 됩니다.
             </p>
-            <div className="mt-10 flex flex-wrap items-center gap-3">
+          </div>
+
+          {/* 입장 */}
+          <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-center">
+            <JoinCard code={code} setCode={setCode} go={go} />
+          </div>
+
+          {/* 강사: 강의 열기 */}
+          <div className="animate-fade-up [animation-delay:200ms] lg:col-start-1 lg:row-start-2 lg:self-start">
+            <p className="mb-3 text-[13px] text-white/45 lg:hidden">강사이신가요?</p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
               <Link
-                to="/tour"
-                className="group inline-flex h-12 items-center gap-2.5 rounded-full bg-white pl-6 pr-5 text-[15px] text-[#07080c] transition hover:bg-white/90"
+                to="/host"
+                className="group inline-flex h-14 w-full items-center justify-center gap-3 rounded-full bg-ping-500 pl-2 pr-6 text-[16px] font-medium text-white shadow-[0_12px_40px_-10px_rgba(255,106,61,0.75)] ring-1 ring-inset ring-white/20 transition hover:-translate-y-px hover:bg-ping-400 hover:shadow-[0_16px_48px_-10px_rgba(255,106,61,0.9)] sm:w-auto sm:justify-start"
               >
-                로그인 없이 둘러보기
-                <ArrowRight className="size-4 stroke-[1.6] transition group-hover:translate-x-0.5" />
-              </Link>
-              <Link to="/host" className="inline-flex h-12 items-center gap-2 rounded-full px-5 text-[15px] text-white/75 ring-1 ring-inset ring-white/15 transition hover:text-white hover:ring-white/30">
+                <span className="flex size-10 items-center justify-center rounded-full bg-white">
+                  <GoogleIcon className="size-[18px]" />
+                </span>
                 Google로 강의 열기
+                <ArrowRight className="size-4 stroke-[1.8] transition group-hover:translate-x-0.5" />
+              </Link>
+              <Link to="/tour" className="group inline-flex h-10 items-center justify-center gap-1.5 px-2 text-[14px] text-white/50 transition hover:text-white">
+                로그인 없이 둘러보기
+                <ArrowRight className="size-3.5 stroke-[1.6] transition group-hover:translate-x-0.5" />
               </Link>
             </div>
-            <ul className="mt-10 flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-white/40">
+            <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-white/40">
               <li>설치·가입 없이 참여</li>
               <li>QR 하나로 입장</li>
               <li>글과 파일은 72시간 뒤 자동 삭제</li>
             </ul>
           </div>
-
-          {/* 입장 */}
-          <JoinCard code={code} setCode={setCode} go={go} />
         </section>
 
         {/* 제품 미리보기 */}
@@ -162,7 +175,7 @@ export default function Home() {
 function JoinCard({ code, setCode, go }: { code: string; setCode: (v: string) => void; go: (c?: string) => unknown }) {
   return (
     <div className="animate-fade-up [animation-delay:120ms]">
-      <div className="relative rounded-3xl bg-white/[0.035] p-6 ring-1 ring-inset ring-white/10 sm:p-8">
+      <div className="relative rounded-3xl bg-white/[0.05] p-6 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.8)] ring-1 ring-inset ring-white/15 sm:p-8">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-[22px] font-light tracking-[-0.03em] text-white">참여하기</h2>
