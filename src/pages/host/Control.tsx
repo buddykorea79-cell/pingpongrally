@@ -32,7 +32,7 @@ import { cn, timeAgo } from '@/lib/utils'
 import { HostShell } from '@/components/layout/HostShell'
 import { RoomHeader } from '@/components/host/RoomHeader'
 import { PingEditorModal, type PingDraft } from '@/components/host/PingEditorModal'
-import { DemoCard, PeopleCard, PresentCard, StatusCard, SurveysCard } from '@/components/host/RoomPanel'
+import { DemoCard, NoticeCard, PeopleCard, PresentCard, StatusCard, SurveysCard } from '@/components/host/RoomPanel'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Badge, LiveDot } from '@/components/ui/Display'
 import { BallLoader, EmptyState, useToast } from '@/components/ui/Feedback'
@@ -307,6 +307,7 @@ export default function Control() {
     <div className="space-y-4">
       <StatusCard room={room} now={now} pingCount={allPings.length} surveyCount={surveys.length} onChange={setRoom} />
       <DemoCard room={room} />
+      {(phase !== 'ended' || room.present.notice) && <NoticeCard room={room} onChange={setRoom} />}
       {phase !== 'draft' && <PeopleCard members={members} />}
       <PresentCard room={room} onChange={setRoom} />
       {surveys.length > 0 && <SurveysCard room={room} surveys={surveys} onPresent={(s) => void presentSurvey(s)} compact />}

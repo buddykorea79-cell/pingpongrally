@@ -12,6 +12,8 @@ import {
   Hourglass,
   Layers,
   Mail,
+  Megaphone,
+  Pencil,
   MonitorPlay,
   Network,
   Play,
@@ -827,6 +829,120 @@ export function PresentCard({ room, onChange }: { room: Room; onChange: (r: Room
         )}
       </div>
     </PanelCard>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// 공지: 올리면 교육생 화면 맨 위(핑 위)에 제목이 고정되고, 누르면 내용을 본다.
+// ---------------------------------------------------------------------------
+export function NoticeCard({ room, onChange }: { room: Room; onChange: (r: Room) => void }) {
+  const toast = useToast()
+  const confirm = useConfirm()
+  const [editOpen, setEditOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const notice = room.present.notice ?? null
+
+  async function takeDown() {
+    const ok = await confirm({ title: '공지를 내릴까요?', description: '교육생 화면 맨 위에 있던 공지가 사라져요.', confirmText: '내리기' })
+    if (!ok) return
+    setBusy(true)
+    try {
+      onChange(await backend.updateRoom(room.id, { present: { ...room.present, notice: null } }))
+      toast.show('공지를 내렸어요.')
+    } catch (e) {
+      toast.show(errorMessage(e), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <PanelCard title="공지" icon={<Megaphone />} aside={notice ? <Badge>게시 중</Badge> : undefined}>
+      {notice ? (
+        <>
+          <button onClick={() => setEditOpen(true)} className="block w-full rounded-lg bg-surface-2 px-3 py-2.5 text-left ring-1 ring-inset ring-line transition hover:ring-line-strong">
+            <span className="block truncate text-sm">{notice.title}</span>
+            {notice.body && <span className="mt-0.5 line-clamp-2 block whitespace-pre-line text-xs leading-relaxed text-fg-3">{notice.body}</span>}
+          </button>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <Button size="sm" variant="secondary" icon={<Pencil className="size-4 stroke-[1.5]" />} onClick={() => setEditOpen(true)}>
+              고치기
+            </Button>
+            <Button size="sm" variant="secondary" className="text-danger" loading={busy} onClick={() => void takeDown()}>
+              내리기
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <Button block variant="secondary" icon={<Plus className="size-4 stroke-[1.5]" />} onClick={() => setEditOpen(true)}>
+            공지 올리기
+          </Button>
+          <p className="mt-2 text-xs leading-relaxed text-fg-3">교육생 화면 맨 위, 핑 위에 제목이 고정돼요. 누르면 내용을 볼 수 있어요.</p>
+        </>
+      )}
+      <NoticeModal open={editOpen} onClose={() => setEditOpen(false)} room={room} onSaved={onChange} />
+    </PanelCard>
+  )
+}
+
+function NoticeModal({ open, onClose, room, onSaved }: { open: boolean; onClose: () => void; room: Room; onSaved: (r: Room) => void }) {
+  const toast = useToast()
+  const current = room.present.notice ?? null
+  const [title, setTitle] = useState('')
+  const [body, setBody] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [touched, setTouched] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    setTitle(current?.title ?? '')
+    setBody(current?.body ?? '')
+    setTouched(false)
+    // 열 때만 현재 공지로 채운다
+  }, [open])
+
+  async function save() {
+    setTouched(true)
+    if (!title.trim()) return
+    setSaving(true)
+    try {
+      const notice = { title: title.trim(), body: body.trim(), at: new Date().toISOString() }
+      onSaved(await backend.updateRoom(room.id, { present: { ...room.present, notice } }))
+      toast.show(current ? '공지를 고쳤어요.' : '교육생 화면에 공지를 올렸어요.')
+      onClose()
+    } catch (e) {
+      toast.show(errorMessage(e), 'danger')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={current ? '공지 고치기' : '공지 올리기'}
+      description="교육생 화면에는 제목만 보이고, 누르면 내용이 열려요."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            취소
+          </Button>
+          <Button loading={saving} onClick={() => void save()}>
+            {current ? '저장' : '올리기'}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-5">
+        <Field label="제목" required error={touched && !title.trim() ? '제목을 적어 주세요.' : null}>
+          <Input data-autofocus value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="예: 점심 식사는 12시 30분, 2층 식당" />
+        </Field>
+        <Field label="내용" optional hint="링크를 넣으면 누를 수 있게 보여요.">
+          <Textarea value={body} maxLength={2000} rows={6} onChange={(e) => setBody(e.target.value)} placeholder="자세한 안내를 적어 주세요." />
+        </Field>
+      </div>
+    </Modal>
   )
 }
 
