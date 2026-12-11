@@ -20,6 +20,15 @@ export interface PresentState {
   surveyShare: { roomSurveyId: string; questionId: string } | null
   /** 강사가 [참석자 등록]을 누르면 true: 입장한 교육생 화면에 등록 창을 띄운다 */
   regPrompt?: boolean
+  /** 강사가 올린 공지. 교육생 화면 맨 위(핑 위)에 제목만 고정되고, 누르면 내용을 본다. */
+  notice?: RoomNotice | null
+}
+
+export interface RoomNotice {
+  title: string
+  body: string
+  /** 올리거나 고친 시각(ISO). 바뀌면 교육생 화면에서 '새 공지'로 표시한다. */
+  at: string
 }
 
 export interface Room {

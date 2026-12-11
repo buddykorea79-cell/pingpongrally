@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Home,
   List,
+  Megaphone,
   Lock,
   MessageCircle,
   MessagesSquare,
@@ -21,7 +22,7 @@ import {
   X,
 } from 'lucide-react'
 import { backend } from '@/lib/backend'
-import type { RallyNode, RoomMember, RoomSurvey } from '@/lib/types'
+import type { RallyNode, RoomMember, RoomNotice, RoomSurvey } from '@/lib/types'
 import { roomPhase, toggleTheme, useDocumentTitle, useNow, useRoomState, useSession } from '@/lib/hooks'
 import { indexRally, pingLabel, rallyCount } from '@/lib/rally'
 import { cn, formatRemaining } from '@/lib/utils'
@@ -332,6 +333,9 @@ export default function Rally() {
             )}
           />
         </div>
+
+        {/* 공지: 핑 위에 늘 고정. 제목만 보이고 누르면 내용이 열린다. */}
+        {room.present.notice && <NoticeBar roomId={room.id} notice={room.present.notice} />}
 
         {/* 휴대폰: 핑 골라 보기(PC 는 왼쪽 목록) */}
         {openPings.length > 1 && (
@@ -744,5 +748,58 @@ function PingHero({
         </div>
       )}
     </section>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// 공지 바: 상단 바 안에 있어 스크롤해도 늘 보인다. 아직 안 연 공지에는 점을 찍는다.
+// ---------------------------------------------------------------------------
+function NoticeBar({ roomId, notice }: { roomId: string; notice: RoomNotice }) {
+  const key = `ppr-notice-seen:${roomId}`
+  const [open, setOpen] = useState(false)
+  const [seenAt, setSeenAt] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(key)
+    } catch {
+      return null
+    }
+  })
+  const unseen = seenAt !== notice.at
+  const openNotice = () => {
+    setOpen(true)
+    setSeenAt(notice.at)
+    try {
+      localStorage.setItem(key, notice.at)
+    } catch {
+      /* 무시 */
+    }
+  }
+  return (
+    <>
+      <div className="mx-auto max-w-[640px] px-4 pb-2.5 lg:max-w-[1200px] lg:px-6">
+        <button
+          key={notice.at}
+          onClick={openNotice}
+          className={cn(
+            'flex w-full animate-fade-in items-center gap-2.5 rounded-xl bg-surface px-3.5 py-2.5 text-left ring-1 transition hover:ring-line-strong',
+            unseen ? 'ring-ping-300 dark:ring-ping-800' : 'ring-line',
+          )}
+          aria-label={`공지: ${notice.title}`}
+        >
+          <Megaphone className="size-4 shrink-0 stroke-[1.6] text-ping-500" />
+          <span className="shrink-0 text-[12.5px] text-ping-600 dark:text-ping-300">공지</span>
+          <span className="min-w-0 flex-1 truncate text-[14px]">{notice.title}</span>
+          {unseen && <span className="size-1.5 shrink-0 rounded-full bg-ping-500" aria-label="새 공지" />}
+          <ChevronRight className="size-4 shrink-0 stroke-[1.6] text-fg-3" />
+        </button>
+      </div>
+      <Modal open={open} onClose={() => setOpen(false)} size="md" title={notice.title}>
+        {notice.body ? (
+          <RichText text={notice.body} className="whitespace-pre-wrap pb-2 text-[15px] leading-relaxed" />
+        ) : (
+          <p className="pb-2 text-sm text-fg-3">자세한 내용은 없어요.</p>
+        )}
+      </Modal>
+    </>
   )
 }
