@@ -22,6 +22,50 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- 앱이 뜨지 못하는 브라우저(아주 오래된 버전, 일부 앱 안 브라우저)에서 빈 화면 대신 안내를 보여 준다. 일부러 ES5·인라인 스타일만 쓴다. -->
+    <div id="boot-fail" hidden style="font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;max-width:440px;margin:0 auto;padding:56px 24px;color:#1a1a1a;line-height:1.6">
+      <p style="font-size:13px;color:#888;margin:0">PingPongRally</p>
+      <h1 style="font-size:22px;font-weight:600;margin:8px 0 12px">화면이 열리지 않나요?</h1>
+      <p style="font-size:15px;margin:0 0 8px">이 브라우저에서는 화면을 제대로 열지 못했어요. 크롬·사파리·삼성 인터넷을 최신 버전으로 업데이트하거나, 다른 브라우저로 이 주소를 열어 주세요.</p>
+      <p id="boot-fail-inapp" hidden style="font-size:14px;margin:0 0 8px;color:#555">카카오톡 등 앱 안에서 열었다면 오른쪽 위·아래 메뉴(··· 또는 ⋮)에서 '다른 브라우저로 열기'를 눌러 주세요.</p>
+      <p style="font-size:14px;word-break:break-all;background:#f2f2f2;border-radius:8px;padding:10px 12px;margin:16px 0" id="boot-fail-url"></p>
+      <p style="margin:0">
+        <a id="boot-fail-ext" hidden style="display:inline-block;margin:0 8px 8px 0;padding:10px 16px;border-radius:8px;background:#1a1a1a;color:#fff;text-decoration:none;font-size:14px">다른 브라우저로 열기</a>
+        <a href="" onclick="location.reload();return false" style="display:inline-block;padding:10px 16px;border-radius:8px;border:1px solid #ccc;color:#1a1a1a;text-decoration:none;font-size:14px">새로 고침</a>
+      </p>
+    </div>
+    <script>
+      (function () {
+        var shown = false;
+        function show() {
+          if (shown || window.__pprBooted) return;
+          var root = document.getElementById('root');
+          if (root && root.children.length) return;
+          var box = document.getElementById('boot-fail');
+          if (!box) return;
+          shown = true;
+          var ua = navigator.userAgent;
+          document.getElementById('boot-fail-url').textContent = location.href;
+          if (/KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\/|BAND\/|DaumApps|; wv\)/i.test(ua)) {
+            document.getElementById('boot-fail-inapp').hidden = false;
+          }
+          if (/KAKAOTALK/i.test(ua)) {
+            var a = document.getElementById('boot-fail-ext');
+            a.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href);
+            a.hidden = false;
+          }
+          document.documentElement.className = '';
+          document.body.style.background = '#fff';
+          box.hidden = false;
+        }
+        window.__pprBootFail = show;
+        // 스크립트 문법 오류·불러오기 실패 → 잠깐 기다렸다가 여전히 빈 화면이면 안내
+        window.addEventListener('error', function () { setTimeout(show, 1500); }, true);
+        // 아무 오류 없이 멈춰 있는 경우(느린 망 포함)
+        setTimeout(show, 20000);
+      })();
+    </script>
+    <script nomodule>window.__pprBootFail && window.__pprBootFail();</script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

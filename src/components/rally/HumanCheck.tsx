@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Turnstile, type TurnstileInstance } from '@marsidev/react-turnstile'
 import { backend } from '@/lib/backend'
 import { Button } from '@/components/ui/Button'
+import { InAppNotice } from '@/components/rally/InAppNotice'
 
 export const TURNSTILE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) || undefined
 
@@ -16,15 +17,24 @@ const FALLBACK_MS = 12_000
  *  - 일시적인 오류는 위젯이 스스로 다시 시도하게 두고,
  *  - 지원하지 않는 브라우저·시간 초과·스크립트 로드 실패·12초 무응답이면 토큰 없이 한 번 입장을 시도한다
  *    (Supabase 에서 CAPTCHA 를 껐다면 그대로 들어가고, 켜져 있으면 안내와 함께 [다시 시도]가 뜬다).
+ * strict: 토큰 없이 들어가 봤는데 서버가 봇 확인을 요구해 거절했을 때. 상자를 늘 보여 주고 토큰 없이 다시 시도하지 않는다.
  * onDone 은 한 번만 불린다.
  */
-export function HumanCheck({ onDone, onInteractive }: { onDone: (token?: string) => void; onInteractive?: () => void }) {
+export function HumanCheck({
+  onDone,
+  onInteractive,
+  strict = false,
+}: {
+  onDone: (token?: string) => void
+  onInteractive?: () => void
+  strict?: boolean
+}) {
   const box = useRef<HTMLDivElement>(null)
   const ref = useRef<TurnstileInstance | undefined>(undefined)
   const done = useRef(false)
   const interactive = useRef(false)
   const errors = useRef(0)
-  const [needsClick, setNeedsClick] = useState(false)
+  const [needsClick, setNeedsClick] = useState(strict)
   const [slow, setSlow] = useState(false)
 
   const finish = (token?: string) => {
@@ -36,7 +46,7 @@ export function HumanCheck({ onDone, onInteractive }: { onDone: (token?: string)
   useEffect(() => {
     const t = window.setTimeout(() => {
       if (done.current) return
-      if (interactive.current) {
+      if (interactive.current || strict) {
         setSlow(true)
         return
       }
@@ -52,15 +62,18 @@ export function HumanCheck({ onDone, onInteractive }: { onDone: (token?: string)
       <Turnstile
         ref={ref}
         siteKey={TURNSTILE_KEY!}
-        options={{ appearance: 'interaction-only', size: 'flexible', language: 'ko', retry: 'auto', refreshExpired: 'auto' }}
-        scriptOptions={{ onError: () => finish() }}
+        options={{ appearance: strict ? 'always' : 'interaction-only', size: 'flexible', language: 'ko', retry: 'auto', refreshExpired: 'auto' }}
+        scriptOptions={{ onError: () => (strict ? setSlow(true) : finish()) }}
         onSuccess={(t) => finish(t)}
         onError={() => {
           // 대부분은 위젯이 알아서 다시 시도한다. 세 번 넘게 실패하면 토큰 없이 시도.
           errors.current += 1
-          if (errors.current >= 3) finish()
+          if (errors.current >= 3) {
+            if (strict) setSlow(true)
+            else finish()
+          }
         }}
-        onUnsupported={() => finish()}
+        onUnsupported={() => (strict ? setSlow(true) : finish())}
         onTimeout={() => {
           // 상자를 누르지 않아 만료됨 → 새로 띄운다.
           ref.current?.reset()
@@ -74,13 +87,25 @@ export function HumanCheck({ onDone, onInteractive }: { onDone: (token?: string)
         }}
       />
       {needsClick && <p className="text-center text-[12.5px] text-fg-3">한 번만 확인하면 바로 입장돼요.</p>}
-      {slow && (
+      {slow && !strict && (
         <Button variant="ghost" size="sm" onClick={() => finish()}>
           확인 없이 입장 시도
         </Button>
       )}
+      {(needsClick || slow) && <InAppNotice className="mt-2 w-full max-w-[420px]" prominent={slow} />}
+      {slow && strict && (
+        <Button variant="ghost" size="sm" onClick={() => location.reload()}>
+          새로 고침
+        </Button>
+      )}
     </div>
   )
+}
+
+/** 서버가 봇 확인(CAPTCHA) 때문에 거절한 오류인지 */
+export function isCaptchaError(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : String(e)
+  return /captcha/i.test(msg)
 }
 
 /** 지금 세션이 서버에서 거절당하는 오류인지(지워진 익명 계정, 만료된 토큰 등) */

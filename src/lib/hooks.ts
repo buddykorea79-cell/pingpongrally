@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { backend, type Session } from './backend'
 import type { ConnectionState, RallyNode, Room, RoomEvent, RoomMember, RoomSurvey } from './types'
+import { onMediaChange } from './browser'
 
 /** 현재 세션. 데모 모드에서는 경로(교육생/강사)에 따라 세션이 다르므로 화면마다 새로 읽는다. */
 export function useSession() {
@@ -37,9 +38,7 @@ export function useMediaQuery(q: string) {
   const [match, setMatch] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches)
   useEffect(() => {
     const m = window.matchMedia(q)
-    const on = () => setMatch(m.matches)
-    m.addEventListener('change', on)
-    return () => m.removeEventListener('change', on)
+    return onMediaChange(m, () => setMatch(m.matches))
   }, [q])
   return match
 }
@@ -59,8 +58,7 @@ export function useThemeSync() {
       document.documentElement.classList.toggle('dark', dark)
     }
     apply()
-    m.addEventListener('change', apply)
-    return () => m.removeEventListener('change', apply)
+    return onMediaChange(m, apply)
   }, [])
 }
 

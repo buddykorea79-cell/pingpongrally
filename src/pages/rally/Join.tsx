@@ -12,7 +12,8 @@ import { Avatar, LiveDot, Logo } from '@/components/ui/Display'
 import { BallLoader, useToast } from '@/components/ui/Feedback'
 import { Input } from '@/components/ui/Field'
 import { SurveyForm, validateSurvey } from '@/components/survey/SurveyForm'
-import { HumanCheck, TURNSTILE_KEY, dropStaleAnonSession, isStaleSessionError } from '@/components/rally/HumanCheck'
+import { HumanCheck, TURNSTILE_KEY, dropStaleAnonSession, isCaptchaError, isStaleSessionError } from '@/components/rally/HumanCheck'
+import { InAppNotice } from '@/components/rally/InAppNotice'
 
 type Step = 'survey' | 'nickname'
 type Phase = 'auth' | 'lookup' | 'ready' | 'notfound' | 'error'
@@ -38,6 +39,7 @@ export default function Join() {
 
   // 지워졌거나 만료된 익명 세션으로 막히면 한 번만 새로 입장한다.
   const recovered = useRef(false)
+  const strictCheck = useRef(false)
   const signInRef = useRef<(token?: string) => Promise<void>>(async () => {})
 
   const lookup = useCallback(async () => {
@@ -68,6 +70,13 @@ export default function Join() {
       try {
         await backend.signInAnonymously(token)
       } catch (e) {
+        // 봇 확인 없이(또는 만료된 확인으로) 들어가려다 거절되면, 확인 상자를 보이게 해서 한 번 더 받는다.
+        if (TURNSTILE_KEY && isCaptchaError(e) && !strictCheck.current) {
+          strictCheck.current = true
+          setNeedsClick(true)
+          setPhase('auth')
+          return
+        }
         setFatal(errorMessage(e))
         setPhase('error')
         return
@@ -117,7 +126,7 @@ export default function Join() {
     return (
       <Shell>
         <BallLoader label={phase === 'auth' ? '입장 준비 중' : '강의를 찾는 중'} className={needsClick ? 'min-h-[16dvh]' : 'min-h-[60dvh]'} />
-        {phase === 'auth' && TURNSTILE_KEY && <HumanCheck onDone={(t) => void signIn(t)} onInteractive={() => setNeedsClick(true)} />}
+        {phase === 'auth' && TURNSTILE_KEY && <HumanCheck key={strictCheck.current ? 'strict' : 'auto'} strict={strictCheck.current} onDone={(t) => void signIn(t)} onInteractive={() => setNeedsClick(true)} />}
       </Shell>
     )
   }
@@ -137,6 +146,7 @@ export default function Join() {
               다시 시도
             </Button>
           </div>
+          {phase === 'error' && <InAppNotice className="mt-6" prominent />}
         </div>
       </Shell>
     )
