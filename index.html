@@ -36,14 +36,12 @@
     </div>
     <script>
       (function () {
-        var shown = false;
         function show() {
-          if (shown || window.__pprBooted) return;
+          if (window.__pprBooted) return;
           var root = document.getElementById('root');
           if (root && root.children.length) return;
           var box = document.getElementById('boot-fail');
-          if (!box) return;
-          shown = true;
+          if (!box || !box.hidden) return;
           var ua = navigator.userAgent;
           document.getElementById('boot-fail-url').textContent = location.href;
           if (/KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\/|BAND\/|DaumApps|; wv\)/i.test(ua)) {
@@ -60,7 +58,11 @@
         }
         window.__pprBootFail = show;
         // 스크립트 문법 오류·불러오기 실패 → 잠깐 기다렸다가 여전히 빈 화면이면 안내
-        window.addEventListener('error', function () { setTimeout(show, 1500); }, true);
+        // (이미지·아이콘 같은 다른 자원 오류는 무시하고, 스크립트 오류만 본다)
+        window.addEventListener('error', function (e) {
+          var t = e && e.target;
+          if (e instanceof ErrorEvent || (t && t.tagName === 'SCRIPT')) setTimeout(show, 1500);
+        }, true);
         // 아무 오류 없이 멈춰 있는 경우(느린 망 포함)
         setTimeout(show, 20000);
       })();
