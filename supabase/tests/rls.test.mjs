@@ -485,6 +485,31 @@ await ok('링크로 응답 후 고치기(한 사람 한 행)', async () => {
   if (n !== 1 || mine.q1 !== 5) throw new Error(JSON.stringify([n, mine]))
   return [n, mine]
 })
+await rejects('척도 범위를 벗어난 답 거부', () => as('s1', `select submit_survey_link($1, '{"q1":9}'::jsonb)`, [rs2.link_token]), 'invalid_answers')
+await rejects('소수 척도 답 거부', () => as('s1', `select submit_survey_link($1, '{"q1":2.5}'::jsonb)`, [rs2.link_token]), 'invalid_answers')
+await rejects('없는 문항 답 거부', () => as('s1', `select submit_survey_link($1, '{"q1":3,"zz":"x"}'::jsonb)`, [rs2.link_token]), 'invalid_answers')
+await rejects('필수 문항 빠지면 거부', () => as('s1', `select submit_survey_link($1, '{}'::jsonb)`, [rs2.link_token]), 'invalid_answers')
+await ok('문항 유형별 답 검사', async () => {
+  const qs = JSON.stringify([
+    { id: 'a', type: 'single', required: true, options: ['x', 'y'], allowOther: true },
+    { id: 'b', type: 'multiple', required: false, options: ['x', 'y', 'z'], maxSelect: 2, allowOther: true },
+    { id: 'c', type: 'short', required: false, maxLength: 5 },
+    { id: 'd', type: 'scale', required: false, scale: { min: 1, max: 10 } },
+  ])
+  const v = async (ans) => one(await as('s1', `select survey_answers_valid($1::jsonb, $2::jsonb) v`, [qs, JSON.stringify(ans)])).v
+  const got = [
+    await v({ a: 'x', b: ['x', 'z'], c: 'abc', d: 10 }),
+    await v({ a: { choice: '__other__', other: '직접' }, b: ['__other__:기타'] }),
+    await v({ a: 'q' }),
+    await v({ a: 'x', b: ['x', 'y', 'z'] }),
+    await v({ a: 'x', b: ['x', 'x'] }),
+    await v({ a: 'x', c: 'abcdef' }),
+    await v({ a: 'x', d: 11 }),
+    await v({ a: { choice: '__other__', other: '' } }),
+  ]
+  if (JSON.stringify(got) !== JSON.stringify([true, true, false, false, false, false, false, false])) throw new Error(JSON.stringify(got))
+  return got
+})
 await rejects('답이 객체가 아니면 거부', () => as('s1', `select submit_survey_link($1, '[1]'::jsonb)`, [rs2.link_token]), 'invalid_answers')
 await rejects('틀린 토큰 거부', () => as('s1', `select submit_survey_link('ffffffffffff', '{}'::jsonb)`), 'survey_not_found')
 await rejects('문자 발송 기록은 클라이언트가 못 씀', () => as('host', `insert into sms_sends (room_id, host_id) values ($1, $2)`, [room.id, U.host]), '')
@@ -541,6 +566,16 @@ await ok('purge_pii_now', async () => {
   const c = (await as('host', `select count(*)::int n from prize_draws`)).rows[0].n
   return a + b + c
 })
+await ok('[지금 파기]하면 열린 만족도 링크도 닫힘', async () => {
+  await as('host', `update room_surveys set link_until = now() + interval '1 day' where id = $1`, [rs2.id])
+  if (!one(await as('other', `select survey_link_lookup($1) r`, [rs2.link_token])).r.open) throw new Error('not reopened')
+  await as('host', `select purge_pii_now($1)`, [room.id])
+  const open = one(await as('other', `select survey_link_lookup($1) r`, [rs2.link_token])).r.open
+  const n = one(await as('host', `select count(*)::int n from jsonb_array_elements(survey_results($1))`, [rs2.id])).n
+  if (open || n) throw new Error(JSON.stringify([open, n]))
+  return [open, n]
+})
+await rejects('파기 뒤 링크 응답 거부', () => as('other', `select submit_survey_link($1, '{"q1":3}'::jsonb)`, [rs2.link_token]), 'survey_closed')
 await ok('종료된 강의실은 강사도 삭제 불가(파기로만)', async () => {
   const r = await as('host', `delete from rooms where id = $1`, [room.id])
   if (r.affectedRows) throw new Error('deleted')

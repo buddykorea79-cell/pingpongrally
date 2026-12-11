@@ -151,6 +151,94 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   where s.link_token = lower(btrim(p_token)) and s.link_until is not null and auth.uid() is not null
 $$;
 
+-- 링크 응답은 누구나 RPC 를 직접 부를 수 있으므로, 문항 정의에 맞는 답인지 서버에서 확인한다.
+--   single: 선택지 문자열, 또는 {choice, other}(기타는 allowOther 일 때만)
+--   multiple: 선택지 배열(중복 없음, maxSelect 이하, 기타는 '__other__:내용')
+--   scale: min~max 정수 / short·long: maxLength 이하 문자열 / 필수 문항은 빈 답 불가
+create or replace function public.survey_answers_valid(p_questions jsonb, p_answers jsonb)
+returns boolean language plpgsql immutable set search_path = '' as $$
+declare
+  q       jsonb;
+  a       jsonb;
+  v_type  text;
+  v_opts  jsonb;
+  v_other boolean;
+  v_req   boolean;
+  v_max   int;
+  v_n     numeric;
+  v_txt   text;
+  v_el    jsonb;
+  v_ids   text[] := '{}';
+begin
+  if jsonb_typeof(p_questions) <> 'array' or jsonb_typeof(p_answers) <> 'object' then return false; end if;
+  for q in select * from jsonb_array_elements(p_questions) loop
+    v_ids := v_ids || (q ->> 'id');
+  end loop;
+  -- 없는 문항에 대한 답은 받지 않는다.
+  if exists (select 1 from jsonb_object_keys(p_answers) k where not (k = any (v_ids))) then return false; end if;
+
+  for q in select * from jsonb_array_elements(p_questions) loop
+    v_type := q ->> 'type';
+    v_opts := coalesce(q -> 'options', '[]'::jsonb);
+    v_other := coalesce((q ->> 'allowOther')::boolean, false);
+    v_req := coalesce((q ->> 'required')::boolean, false);
+    a := p_answers -> (q ->> 'id');
+
+    -- 빈 답
+    if a is null or jsonb_typeof(a) = 'null'
+       or (jsonb_typeof(a) = 'string' and btrim(a #>> '{}') = '')
+       or (jsonb_typeof(a) = 'array' and jsonb_array_length(a) = 0) then
+      if v_req then return false; end if;
+      continue;
+    end if;
+
+    if v_type = 'single' then
+      if jsonb_typeof(a) = 'string' then
+        if not (v_opts ? (a #>> '{}')) then return false; end if;
+      elsif jsonb_typeof(a) = 'object' then
+        v_txt := a ->> 'choice';
+        if v_txt = '__other__' then
+          if not v_other or length(coalesce(a ->> 'other', '')) > 100 then return false; end if;
+          if v_req and btrim(coalesce(a ->> 'other', '')) = '' then return false; end if;
+        elsif v_txt is null or not (v_opts ? v_txt) then
+          return false;
+        end if;
+      else
+        return false;
+      end if;
+    elsif v_type = 'multiple' then
+      if jsonb_typeof(a) <> 'array' then return false; end if;
+      v_max := nullif(q ->> 'maxSelect', '')::int;
+      if v_max is not null and jsonb_array_length(a) > v_max then return false; end if;
+      if (select count(distinct e) from jsonb_array_elements(a) e) <> jsonb_array_length(a) then return false; end if;
+      for v_el in select * from jsonb_array_elements(a) loop
+        if jsonb_typeof(v_el) <> 'string' then return false; end if;
+        v_txt := v_el #>> '{}';
+        if v_txt like '\_\_other\_\_:%' then
+          if not v_other or length(v_txt) > 110 then return false; end if;
+        elsif not (v_opts ? v_txt) then
+          return false;
+        end if;
+      end loop;
+    elsif v_type = 'scale' then
+      if jsonb_typeof(a) <> 'number' then return false; end if;
+      v_n := (a #>> '{}')::numeric;
+      if v_n <> trunc(v_n)
+         or v_n < coalesce((q #>> '{scale,min}')::numeric, 1)
+         or v_n > coalesce((q #>> '{scale,max}')::numeric, 5) then
+        return false;
+      end if;
+    elsif v_type in ('short', 'long') then
+      if jsonb_typeof(a) <> 'string' then return false; end if;
+      v_max := coalesce(nullif(q ->> 'maxLength', '')::int, case when v_type = 'short' then 100 else 1000 end);
+      if length(a #>> '{}') > v_max then return false; end if;
+    else
+      return false;
+    end if;
+  end loop;
+  return true;
+end $$;
+
 create or replace function public.submit_survey_link(p_token text, p_answers jsonb)
 returns public.survey_responses language plpgsql security definer set search_path = '' as $$
 declare
@@ -162,7 +250,8 @@ begin
   select * into s from public.room_surveys where link_token = lower(btrim(p_token)) for share;
   if s.id is null or s.link_until is null then raise exception 'survey_not_found' using errcode = 'P0002'; end if;
   if s.status <> 'open' or s.link_until <= now() then raise exception 'survey_closed' using errcode = '22023'; end if;
-  if p_answers is null or jsonb_typeof(p_answers) <> 'object' or pg_column_size(p_answers) > 32768 then
+  if p_answers is null or jsonb_typeof(p_answers) <> 'object' or pg_column_size(p_answers) > 32768
+     or not public.survey_answers_valid(s.questions, p_answers) then
     raise exception 'invalid_answers' using errcode = '22023';
   end if;
   if not exists (select 1 from public.survey_responses where room_survey_id = s.id and user_id = v_uid)
@@ -177,7 +266,23 @@ begin
   return v_row;
 end $$;
 
+-- [지금 파기]: 응답을 지우면서 열려 있는 만족도 링크도 닫는다(파기 뒤 다시 쌓이지 않게).
+create or replace function public.purge_pii_now(p_room uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_room_host(p_room) then raise exception 'not_allowed' using errcode = '42501'; end if;
+  update public.room_surveys set link_until = now(), status = 'closed', closes_at = now()
+   where room_id = p_room and link_until > now();
+  delete from public.survey_responses where room_id = p_room;
+  delete from public.participants where room_id = p_room;
+  delete from public.rosters where room_id = p_room;
+  delete from public.prize_entries where room_id = p_room;
+  delete from public.prize_draws where room_id = p_room;
+end $$;
+
 revoke execute on function public.room_surveys_link_before_write() from public, anon, authenticated;
+revoke execute on function public.survey_answers_valid(jsonb, jsonb) from public, anon;
+grant execute on function public.survey_answers_valid(jsonb, jsonb), public.purge_pii_now(uuid) to authenticated;
 revoke execute on function public.survey_link_lookup(text), public.submit_survey_link(text, jsonb) from public, anon;
 grant execute on function public.survey_link_lookup(text), public.submit_survey_link(text, jsonb), public.close_room(uuid) to authenticated;
 revoke execute on function public.close_expired_rooms() from public, anon, authenticated;

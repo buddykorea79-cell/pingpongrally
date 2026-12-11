@@ -120,7 +120,7 @@ GitHub 저장소 **Settings → Secrets → Actions**에 `SUPABASE_URL`, `SUPABA
 
 ```bash
 npm run typecheck     # TypeScript
-npm run test:db       # 마이그레이션 + RLS·등록 링크·만족도 조사 링크·강의 개수 제한·퐁 반응·입장 코드 131개 항목 (Postgres WASM)
+npm run test:db       # 마이그레이션 + RLS·등록 링크·만족도 조사 링크·강의 개수 제한·퐁 반응·입장 코드 138개 항목 (Postgres WASM)
 npm run build
 SUPABASE_URL=... SUPABASE_ANON_KEY=... npm run loadtest -- --code ABC123 --clients 60
 ```
