@@ -103,7 +103,7 @@ Deno.serve(async (req) => {
   if ((recent ?? []).filter((r) => r.room_survey_id === s.id).length >= MAX_SENDS_PER_SURVEY) return json({ error: 'sms_send_limit' }, 429)
 
   const type = smsBytes(message) > 90 ? 'LMS' : 'SMS'
-  const messages = to.map((p) => ({ to: p, from: sender, text: message, type, ...(type === 'LMS' ? { subject: '교육 만족도 조사 안내' } : {}) }))
+  const messages = to.map((p) => ({ to: p, from: sender, text: message, type, ...(type === 'LMS' ? { subject: '만족도 조사 안내' } : {}) }))
   let res: Response
   try {
     res = await fetch(SOLAPI_URL, {
