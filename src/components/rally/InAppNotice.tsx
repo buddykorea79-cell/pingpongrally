@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import { canOpenExternal, inApp, inAppName, openExternal, openExternalHint } from '@/lib/browser'
+import { canOpenExternal, inApp, inAppName, isIOS, openExternal, openExternalHint } from '@/lib/browser'
 import { cn } from '@/lib/utils'
 
 /**
@@ -27,11 +27,16 @@ export function InAppNotice({ className, prominent }: { className?: string; prom
       <p className={cn(prominent && 'font-medium text-fg')}>
         {inAppName()} 안에서 열었어요. 입장이 잘 안 되면 크롬·사파리 같은 브라우저로 열어 주세요.
       </p>
-      {!direct && <p className="mt-1 text-[12.5px] text-fg-3">{openExternalHint()}</p>}
+      {(!direct || isIOS) && (
+        <p className="mt-1 text-[12.5px] text-fg-3">
+          {isIOS && direct ? '버튼을 눌러도 안 열리면 ' : ''}
+          {openExternalHint()}
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
         {direct && (
           <Button size="sm" variant={prominent ? 'primary' : 'secondary'} icon={<ExternalLink className="size-3.5 stroke-[1.6]" />} onClick={() => openExternal()}>
-            다른 브라우저로 열기
+            {isIOS ? 'Safari로 열기' : '다른 브라우저로 열기'}
           </Button>
         )}
         <Button size="sm" variant="ghost" onClick={() => void copy()}>
