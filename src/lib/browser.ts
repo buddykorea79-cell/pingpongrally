@@ -4,7 +4,7 @@
  * 입장이 안 될 때 '다른 브라우저로 열기'를 안내한다.
  */
 
-export type InApp = 'kakaotalk' | 'line' | 'naver' | 'instagram' | 'facebook' | 'band' | 'daum' | 'everytime' | 'other'
+export type InApp = 'kakaotalk' | 'line' | 'naverworks' | 'naver' | 'instagram' | 'facebook' | 'band' | 'daum' | 'everytime' | 'other'
 
 const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
 
@@ -15,6 +15,7 @@ export const isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && t
 export function detectInApp(agent = ua): InApp | null {
   if (/KAKAOTALK/i.test(agent)) return 'kakaotalk'
   if (/\bLine\//i.test(agent)) return 'line'
+  if (/NAVERWORKS|NaverWorks|WorksMobile|\bworks\//i.test(agent)) return 'naverworks'
   if (/NAVER\(inapp|\bNAVER\b/i.test(agent)) return 'naver'
   if (/Instagram/i.test(agent)) return 'instagram'
   if (/FBAN|FBAV|FB_IAB/i.test(agent)) return 'facebook'
@@ -23,6 +24,8 @@ export function detectInApp(agent = ua): InApp | null {
   if (/everytimeApp/i.test(agent)) return 'everytime'
   // 안드로이드 WebView(앱 안 화면) 표시. 삼성 인터넷·크롬은 'wv' 가 없다.
   if (isAndroid && /; wv\)/.test(agent)) return 'other'
+  // 아이폰 앱 안 화면(WKWebView)은 'Safari/' 표시가 없다. 사파리·크롬(CriOS)·파이어폭스(FxiOS)·엣지·웨일은 있다.
+  if (isIOS && !/Safari\//.test(agent)) return 'other'
   return null
 }
 
@@ -31,6 +34,7 @@ export const inApp = detectInApp()
 const APP_NAME: Record<InApp, string> = {
   kakaotalk: '카카오톡',
   line: '라인',
+  naverworks: '네이버웍스',
   naver: '네이버 앱',
   instagram: '인스타그램',
   facebook: '페이스북',
@@ -46,7 +50,7 @@ export function inAppName(app: InApp | null = inApp): string {
 
 /** 이 앱에서 '다른 브라우저로 열기'를 바로 할 수 있는지(못 하면 메뉴 안내를 보여 준다) */
 export function canOpenExternal(app: InApp | null = inApp): boolean {
-  return app === 'kakaotalk' || app === 'line' || (isAndroid && !!app)
+  return app === 'kakaotalk' || app === 'line' || !!app
 }
 
 /** 지금 주소를 기본 브라우저로 연다. 열기를 시도했으면 true */
@@ -60,6 +64,11 @@ export function openExternal(url = typeof location !== 'undefined' ? location.hr
     const u = new URL(url)
     u.searchParams.set('openExternalBrowser', '1')
     location.href = u.toString()
+    return true
+  }
+  if (isIOS && inApp && /^https?:/.test(url)) {
+    // iOS 17 이상: 'x-safari-https://…' 로 사파리를 바로 연다(앱이 막으면 아무 일도 없어 메뉴 안내를 함께 보여 준다).
+    location.href = `x-safari-${url}`
     return true
   }
   if (isAndroid && inApp) {
