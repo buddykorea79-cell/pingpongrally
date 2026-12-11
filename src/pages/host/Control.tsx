@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import {
   ArrowDown,
@@ -87,6 +87,23 @@ export default function Control() {
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  // 자동 포커스: 강의 중에 숨기지 않은 핑이 하나뿐이고 아직 포커스가 없으면 그 핑을 바로 띄운다.
+  // 강사가 [포커스]로 직접 고르면 그대로 따른다(이미 포커스가 있으면 건드리지 않음).
+  const autoFocusTried = useRef<string | null>(null)
+  const visiblePings = useMemo(() => allPings.filter((p) => !p.is_hidden), [allPings])
+  useEffect(() => {
+    if (!room || phase !== 'live' || visiblePings.length !== 1) return
+    const only = visiblePings[0]
+    const current = room.active_ping_id ? idx.byId.get(room.active_ping_id) : undefined
+    if (current && !current.is_hidden) return
+    if (autoFocusTried.current === only.id) return
+    autoFocusTried.current = only.id
+    backend
+      .updateRoom(room.id, { active_ping_id: only.id })
+      .then(setRoom)
+      .catch((e) => toast.show(errorMessage(e), 'danger'))
+  }, [room, phase, visiblePings, idx, setRoom, toast])
+
   // 화면 캡처를 아무 데서나 붙여 넣으면(Ctrl+V) 그 이미지를 붙인 새 핑 창을 연다.
   // 작성기가 열려 있으면 작성기가 먼저 받아 간다(defaultPrevented).
   useEffect(() => {
@@ -167,6 +184,17 @@ export default function Control() {
       state.upsertNode(n)
       setSelectedId(n.id)
       setMobilePane('detail')
+      // 강의 중에 새로 만든 핑·퀵폴은 바로 포커스로 띄운다.
+      let focused = false
+      if (phase === 'live') {
+        try {
+          autoFocusTried.current = n.id
+          setRoom(await backend.updateRoom(room.id, { active_ping_id: n.id }))
+          focused = true
+        } catch (e) {
+          toast.show(`포커스로 띄우지 못했어요: ${errorMessage(e)}`, 'danger')
+        }
+      }
       let saved = ''
       if (d.saveTemplate) {
         try {
@@ -176,7 +204,8 @@ export default function Control() {
           saved = ` 템플릿 저장은 실패했어요: ${errorMessage(e)}`
         }
       }
-      toast.show((d.type === 'poll' ? '퀵폴을 만들었어요.' : '핑을 만들었어요.') + saved)
+      const made = d.type === 'poll' ? '퀵폴을 만들었어요.' : '핑을 만들었어요.'
+      toast.show((focused ? made.replace('었어요.', '고 모두의 화면에 띄웠어요.') : made) + saved)
     }
   }
   async function addTemplates(items: Parameters<typeof backend.applyPingSet>[1]) {
