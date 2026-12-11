@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { LayoutList, LogOut, Moon, RotateCcw } from 'lucide-react'
+import { ChartColumn, LayoutList, LogOut, Moon, RotateCcw } from 'lucide-react'
 import { backend, isDemo } from '@/lib/backend'
 import { toggleTheme, useSession } from '@/lib/hooks'
 import { cn } from '@/lib/utils'
@@ -10,6 +10,7 @@ import { Menu } from '../ui/Overlay'
 export function HostShell({ children, wide, bare }: { children: ReactNode; wide?: boolean; bare?: boolean }) {
   const { session } = useSession()
   const nav = useNavigate()
+  const isAdmin = useStatsAdmin(session?.userId)
   return (
     <div className="min-h-dvh bg-bg">
       <header className="sticky top-0 z-40 border-b border-line bg-bg/90 backdrop-blur">
@@ -26,6 +27,7 @@ export function HostShell({ children, wide, bare }: { children: ReactNode; wide?
               items={[
                 { heading: session?.email ?? '강사' },
                 { label: '내 강의', icon: <LayoutList />, onSelect: () => nav('/host') },
+                ...(isAdmin ? [{ label: '관리자 통계', icon: <ChartColumn />, onSelect: () => nav('/host/stats') }] : []),
                 'divider' as const,
                 { label: '화면 테마 바꾸기', icon: <Moon />, onSelect: toggleTheme },
                 ...(isDemo
@@ -66,6 +68,25 @@ export function HostShell({ children, wide, bare }: { children: ReactNode; wide?
       {bare ? children : <main className={cn('mx-auto px-4 py-10 sm:px-6', wide ? 'max-w-[1600px]' : 'max-w-5xl')}>{children}</main>}
     </div>
   )
+}
+
+// 관리자 여부는 계정이 바뀔 때만 한 번 묻는다.
+const adminCache = new Map<string, boolean>()
+function useStatsAdmin(userId: string | undefined) {
+  const [ok, setOk] = useState(() => (userId ? (adminCache.get(userId) ?? false) : false))
+  useEffect(() => {
+    if (!userId) return setOk(false)
+    if (adminCache.has(userId)) return setOk(adminCache.get(userId)!)
+    let alive = true
+    void backend.isStatsAdmin().then((v) => {
+      adminCache.set(userId, v)
+      if (alive) setOk(v)
+    })
+    return () => {
+      alive = false
+    }
+  }, [userId])
+  return ok
 }
 
 export function PageHeader({ title, description, actions, eyebrow }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; eyebrow?: ReactNode }) {

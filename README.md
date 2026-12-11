@@ -67,7 +67,7 @@ scripts/loadtest.mjs  가짜 교육생 60~100명 부하 테스트
 ### 1. Supabase 프로젝트
 
 1. 새 프로젝트를 **서울(ap-northeast-2)** 리전에 만듭니다.
-2. **SQL Editor**에 `supabase/migrations/` 의 파일을 이름 순서대로(`20261123000000_init.sql` → `20261209000000_prize_draw.sql` → `20261209010000_prize_enabled.sql` → `20261211020000_survey_link.sql`) 붙여 넣고 실행합니다. 이미 운영 중이면 아직 실행하지 않은 파일만 순서대로 실행하면 됩니다(만족도 조사 링크는 `20261211020000_survey_link.sql`). (CLI: `supabase link` 후 `supabase db push`)
+2. **SQL Editor**에 `supabase/migrations/` 의 파일을 이름 순서대로(`20261123000000_init.sql` → `20261209000000_prize_draw.sql` → `20261209010000_prize_enabled.sql` → `20261211020000_survey_link.sql` → `20261211030000_admin_stats.sql`) 붙여 넣고 실행합니다. 이미 운영 중이면 아직 실행하지 않은 파일만 순서대로 실행하면 됩니다(만족도 조사 링크는 `20261211020000_survey_link.sql`, 관리자 통계는 `20261211030000_admin_stats.sql`). (CLI: `supabase link` 후 `supabase db push`)
 3. **Authentication → Sign In / Providers**
    - **Allow new users to sign up 켜기** — 강사는 Google 첫 로그인이 곧 가입입니다(아래 ‘강사 로그인’ 참고)
    - **Google 켜기**: Google Cloud 콘솔 → API 및 서비스 → 사용자 인증 정보에서 OAuth 클라이언트 ID(웹 애플리케이션)를 만들고, 승인된 리디렉션 URI에 `https://<프로젝트>.supabase.co/auth/v1/callback`을 넣은 뒤 Client ID·Secret을 Supabase에 붙여 넣습니다. OAuth 동의 화면은 ‘외부’·게시 상태로 둡니다

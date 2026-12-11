@@ -313,6 +313,28 @@ export interface RoomSummary extends Room {
   pong_count: number
 }
 
+/** 관리자 통계: 강의실 하나의 개설·참여 기록. 강의실이 지워져도 남는다. */
+export interface RoomStat {
+  room_id: string
+  host_id: string | null
+  host_email: string | null
+  host_name: string | null
+  title: string
+  status: RoomStatus
+  created_at: string
+  started_at: string | null
+  closed_at: string | null
+  removed_at: string | null
+  removed_reason: 'purged' | 'deleted' | null
+  members: number
+  registrations: number
+  pings: number
+  pongs: number
+  poll_votes: number
+  survey_responses: number
+  prize_entries: number
+}
+
 export interface RegistrationInput {
   org: string
   dept: string

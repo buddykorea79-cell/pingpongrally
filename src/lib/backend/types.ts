@@ -22,6 +22,7 @@ import type {
   RoomLookup,
   RoomMember,
   RoomSummary,
+  RoomStat,
   RoomSurvey,
   RosterEntry,
   SurveyAnswer,
@@ -182,6 +183,12 @@ export interface Backend {
   savePingSet(set: { id?: string; title: string; pings: PingSetItem[] }): Promise<PingSet>
   deletePingSet(id: string): Promise<void>
   applyPingSet(roomId: string, items: PingSetItem[]): Promise<void>
+
+  // ---------- 관리자 통계 ----------
+  /** 지금 로그인한 계정이 통계 관리자(지정한 Google 계정)인지 */
+  isStatsAdmin(): Promise<boolean>
+  /** 관리자: 모든 강의의 개설·참여 기록(파기·삭제된 강의 포함) */
+  listRoomStats(): Promise<RoomStat[]>
 
   // ---------- 실시간 ----------
   subscribeRoom(roomId: string, opts: SubscribeOptions): RoomSubscription

@@ -22,6 +22,7 @@ import type {
   RoomLookup,
   RoomMember,
   RoomSummary,
+  RoomStat,
   RoomSurvey,
   RosterEntry,
   SurveyAnswer,
@@ -897,6 +898,48 @@ export function createDemoBackend(): Backend {
       await idb.delWhere<RosterEntry>('rosters', (p) => p.room_id === roomId)
       await idb.delWhere<PrizeEntry>('prize_entries', (p) => p.room_id === roomId)
       await idb.delWhere<PrizeDraw>('prize_draws', (p) => p.room_id === roomId)
+    },
+
+    // ---------- 관리자 통계 ----------
+    // 데모에는 지워진 강의 기록이 없으므로, 지금 있는 강의에서 바로 센다. 데모 강사 계정만 관리자로 본다.
+    async isStatsAdmin() {
+      await init()
+      const s = readSession()
+      return Boolean(s && !s.isAnonymous && s.email === DEMO_HOST.email)
+    },
+    async listRoomStats() {
+      if (!(await b.isStatsAdmin())) throw new AppError('not_allowed')
+      const rooms = await idb.all<Room>('rooms')
+      const members = await idb.all<Member>('room_members')
+      const parts = await idb.all<Participant>('participants')
+      const nodes = await idb.all<RallyNode>('nodes')
+      const votes = await idb.all<Vote>('poll_votes')
+      const responses = await idb.all<SurveyResponse & { room_id: string }>('survey_responses')
+      const entries = await idb.all<PrizeEntry>('prize_entries')
+      const nodeRoom = new Map(nodes.map((n) => [n.id, n.room_id]))
+      const hostNick = (id: string) => members.find((m) => m.user_id === id && m.is_host)?.nickname ?? null
+      return rooms
+        .map<RoomStat>((r) => ({
+          room_id: r.id,
+          host_id: r.host_id,
+          host_email: r.host_id === readSession()?.userId ? (readSession()?.email ?? null) : null,
+          host_name: hostNick(r.host_id),
+          title: r.title,
+          status: r.status,
+          created_at: r.created_at,
+          started_at: r.started_at,
+          closed_at: r.closed_at,
+          removed_at: null,
+          removed_reason: null,
+          members: members.filter((m) => m.room_id === r.id && !m.is_host).length,
+          registrations: parts.filter((p) => p.room_id === r.id).length,
+          pings: nodes.filter((n) => n.room_id === r.id && (n.type === 'ping' || n.type === 'poll')).length,
+          pongs: nodes.filter((n) => n.room_id === r.id && (n.type === 'pong' || n.type === 'reply')).length,
+          poll_votes: votes.filter((v) => nodeRoom.get(v.node_id) === r.id).length,
+          survey_responses: responses.filter((x) => x.room_id === r.id).length,
+          prize_entries: entries.filter((e) => e.room_id === r.id).length,
+        }))
+        .sort((x, y) => y.created_at.localeCompare(x.created_at))
     },
 
     // ---------- 경품 추첨 ----------

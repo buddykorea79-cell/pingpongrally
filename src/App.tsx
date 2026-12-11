@@ -22,6 +22,7 @@ const Control = lazy(() => import('@/pages/host/Control'))
 const Manage = lazy(() => import('@/pages/host/Manage'))
 const Attendance = lazy(() => import('@/pages/host/Attendance'))
 const Prize = lazy(() => import('@/pages/host/Prize'))
+const AdminStats = lazy(() => import('@/pages/host/AdminStats'))
 const SurveyResults = lazy(() => import('@/pages/host/SurveyResults'))
 const TemplateEditor = lazy(() => import('@/pages/host/TemplateEditor'))
 const PingSetEditor = lazy(() => import('@/pages/host/PingSetEditor'))
@@ -57,6 +58,7 @@ export default function App() {
               <Route path="/terms" element={<Terms />} />
               <Route path="/host/login" element={<HostLogin />} />
               <Route path="/host" element={<RequireHost><Dashboard /></RequireHost>} />
+              <Route path="/host/stats" element={<RequireHost><AdminStats /></RequireHost>} />
               <Route path="/host/rooms/:id" element={<RequireHost><Control /></RequireHost>} />
               <Route path="/host/rooms/:id/manage" element={<RequireHost><Manage /></RequireHost>} />
               <Route path="/host/rooms/:id/attendance" element={<RequireHost><Attendance /></RequireHost>} />

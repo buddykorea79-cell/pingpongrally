@@ -18,6 +18,7 @@ import type {
   RoomLookup,
   RoomMember,
   RoomSummary,
+  RoomStat,
   RoomSurvey,
   RosterEntry,
   SurveyAnswer,
@@ -204,6 +205,16 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
     },
     async purgePiiNow(roomId) {
       check(await sb.rpc('purge_pii_now', { p_room: roomId }))
+    },
+
+    // ---------- 관리자 통계 ----------
+    async isStatsAdmin() {
+      const { data, error } = await sb.rpc('is_stats_admin')
+      return !error && data === true
+    },
+    async listRoomStats() {
+      if (!(await backend.isStatsAdmin())) throw new AppError('not_allowed')
+      return check(await sb.from('room_stats').select('*').order('created_at', { ascending: false }).limit(5000)) as RoomStat[]
     },
 
     // ---------- 경품 추첨 ----------

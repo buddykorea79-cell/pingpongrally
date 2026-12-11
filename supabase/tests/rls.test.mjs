@@ -26,7 +26,8 @@ const prelude = `
 create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
 create schema auth; create schema storage; create schema extensions;
 grant usage on schema public, auth, storage to anon, authenticated, service_role;
-create table auth.users (id uuid primary key, email text, is_anonymous boolean not null default false, created_at timestamptz not null default now());
+create table auth.users (id uuid primary key, email text, is_anonymous boolean not null default false, created_at timestamptz not null default now(),
+  raw_app_meta_data jsonb not null default '{}'::jsonb, raw_user_meta_data jsonb not null default '{}'::jsonb);
 create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
 create function auth.uid() returns uuid language sql stable as $$ select nullif(auth.jwt() ->> 'sub', '')::uuid $$;
 grant execute on function auth.uid(), auth.jwt() to anon, authenticated, service_role;
@@ -58,9 +59,14 @@ const U = {
   s1: '22222222-2222-4222-8222-222222222222',
   s2: '33333333-3333-4333-8333-333333333333',
   other: '44444444-4444-4444-8444-444444444444',
+  admin: '55555555-5555-4555-8555-555555555555',
+  fake: '66666666-6666-4666-8666-666666666666',
 }
 await db.exec(`insert into auth.users (id, email, is_anonymous) values
  ('${U.host}', 'host@x.kr', false), ('${U.s1}', null, true), ('${U.s2}', null, true), ('${U.other}', 'o@x.kr', false)`)
+await db.exec(`insert into auth.users (id, email, is_anonymous, raw_app_meta_data) values
+ ('${U.admin}', 'BuddyKorea79@gmail.com', false, '{"provider":"google","providers":["google"]}'),
+ ('${U.fake}', 'buddykorea79@gmail.com', false, '{"provider":"email","providers":["email"]}')`)
 
 let pass = 0
 let fail = 0
@@ -590,6 +596,30 @@ await ok('서비스 역할: 만료 종료·익명 계정 목록', async () => {
   } finally {
     await db.exec('reset role')
   }
+})
+
+console.log('\n[관리자 통계]')
+await ok('관리자(Google buddykorea79)만 통계를 봄', async () => {
+  const a = await as('admin', `select * from room_stats`)
+  const h = await as('host', `select * from room_stats`)
+  const f = await as('fake', `select * from room_stats`)
+  const adm = [one(await as('admin', `select is_stats_admin() v`)).v, one(await as('fake', `select is_stats_admin() v`)).v]
+  if (!a.rows.length || h.rows.length || f.rows.length || adm[0] !== true || adm[1] !== false) throw new Error(JSON.stringify([a.rows.length, h.rows.length, f.rows.length, adm]))
+  return [a.rows.length, h.rows.length, f.rows.length]
+})
+await rejects('통계는 아무도 직접 고칠 수 없음', () => as('admin', `update room_stats set members = 999 returning room_id`), 'permission denied')
+await ok('강의실 개설·참여가 숫자로 기록됨', async () => {
+  const r = one(await as('admin', `select * from room_stats where room_id = $1`, [room.id]))
+  if (r.host_email !== 'host@x.kr' || r.members < 1 || r.pongs < 1 || r.pings < 1) throw new Error(JSON.stringify(r))
+  return [r.members, r.registrations, r.pings, r.pongs, r.poll_votes, r.survey_responses]
+})
+await ok('7일 파기로 강의실이 지워져도 통계는 남음', async () => {
+  const before = one(await as('admin', `select members, pongs from room_stats where room_id = $1`, [room.id]))
+  await db.exec(`update rooms set purge_pii_at = now() - interval '1 minute' where id = '${room.id}'`)
+  await db.exec(`delete from rooms where id = '${room.id}'`)
+  const r = one(await as('admin', `select * from room_stats where room_id = $1`, [room.id]))
+  if (!r || r.removed_reason !== 'purged' || r.members !== before.members || r.pongs !== before.pongs) throw new Error(JSON.stringify(r))
+  return [r.removed_reason, r.members, r.pongs]
 })
 
 console.log(`\n결과: ${pass} 통과, ${fail} 실패`)
