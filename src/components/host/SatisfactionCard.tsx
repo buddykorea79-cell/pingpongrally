@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { BarChart3, Check, Copy, Link2, ListPlus, MessageSquareText, Pencil, RefreshCw, Send, Smile, Smartphone } from 'lucide-react'
+import { BarChart3, Check, Copy, Link2, MessageSquareText, MonitorSmartphone, Pencil, RefreshCw, Send, Smile, Smartphone } from 'lucide-react'
 import { backend } from '@/lib/backend'
 import type { Participant, Room, RoomSurvey, SmsSendResult, SmsStatus, SurveyTemplate } from '@/lib/types'
 import { roomPhase } from '@/lib/hooks'
 import { errorMessage } from '@/lib/errors'
 import { formatDateTime, formatPhoneDigits, PRIZE_PHONE_RE } from '@/lib/utils'
-import { defaultSmsMessage, ensureSatisfactionTemplate, findSatisfactionTemplate, satisfactionPingItems, satisfactionPreset, SATISFACTION_TITLE, smsBytes, surveyLinkUrl } from '@/lib/surveyPresets'
+import { defaultSmsMessage, ensureSatisfactionTemplate, findSatisfactionTemplate, satisfactionPreset, smsBytes, surveyLinkUrl } from '@/lib/surveyPresets'
 import { Button } from '../ui/Button'
 import { Badge } from '../ui/Display'
 import { Callout, useToast } from '../ui/Feedback'
@@ -133,13 +133,30 @@ export function SatisfactionCard({ room, surveys }: { room: Room; surveys: RoomS
     }
   }
 
-  // 강의 중 핑으로 진행: 문항을 퀵폴(객관식)·핑(주관식)으로 바꿔 진행 화면 핑 목록 끝에 넣는다.
-  async function addAsPings() {
+  // 강의 중에 한꺼번에: 조사지를 교육생 화면에 띄운다(링크로 보낼 때와 같은 한 화면 설문).
+  async function openInRoom() {
     setBusy(true)
     try {
-      const items = await satisfactionPingItems(survey?.questions)
-      await backend.applyPingSet(room.id, items)
-      toast.show(`만족도 조사를 핑 ${items.length}개로 넣었어요. 진행 화면에서 차례로 띄우세요.`)
+      let target = survey
+      if (!target) {
+        const tpl = await ensureSatisfactionTemplate()
+        target = await backend.attachSurvey(room.id, tpl.id, 'post', true)
+        setPickedId(target.id)
+      }
+      await backend.updateRoomSurvey(target.id, { status: 'open' })
+      toast.show('교육생 화면에 만족도 조사를 띄웠어요. 아직 답하지 않은 교육생에게 참여 창이 떠요.')
+    } catch (e) {
+      toast.show(errorMessage(e), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function closeInRoom() {
+    if (!survey) return
+    setBusy(true)
+    try {
+      await backend.updateRoomSurvey(survey.id, { status: 'closed' })
+      toast.show(open ? '설문을 닫았어요. 링크도 함께 닫혔어요.' : '설문을 닫았어요.')
     } catch (e) {
       toast.show(errorMessage(e), 'danger')
     } finally {
@@ -157,7 +174,7 @@ export function SatisfactionCard({ room, surveys }: { room: Room; surveys: RoomS
       aside={open ? <Badge tone="success" size="sm">링크 받는 중</Badge> : undefined}
     >
       <p className="-mt-2 mb-4 text-[12.5px] leading-relaxed text-fg-3">
-        교육이 끝나면 링크를 문자로 보내 조사하거나, 강의 중에 핑으로 바로 조사해요. 링크는 강의를 종료해도 정한 기간 동안 열려 있고, 강의실에 들어오지 않은 분도 답할 수 있어요.
+        교육이 끝나면 링크를 문자로 보내거나, 강의 중에 교육생 화면에 한꺼번에 띄워 조사해요. 링크는 강의를 종료해도 정한 기간 동안 열려 있고, 강의실에 들어오지 않은 분도 답할 수 있어요.
       </p>
 
       {!survey ? (
@@ -235,7 +252,7 @@ export function SatisfactionCard({ room, surveys }: { room: Room; surveys: RoomS
           </div>
 
           {phase === 'draft' ? (
-            <Callout tone="info">강의를 시작하면 링크를 열 수 있어요. 강의를 끝낼 때 보내기 안내가 떠요.</Callout>
+            <Callout tone="info">강의를 시작하면 교육생 화면에 띄우거나 링크를 열 수 있어요. 강의를 끝낼 때 보내기 안내가 떠요.</Callout>
           ) : open ? (
             <div className="space-y-3">
               <button
@@ -276,15 +293,24 @@ export function SatisfactionCard({ room, surveys }: { room: Room; surveys: RoomS
         </div>
       )}
 
-      {phase !== 'ended' && (
+      {phase === 'live' && (
         <div className="mt-5 border-t border-line pt-4">
-          <p className="text-[13px] font-medium">강의 중에 핑으로 하기</p>
+          <p className="text-[13px] font-medium">강의 중에 한꺼번에 조사하기</p>
           <p className="mt-1 text-xs leading-relaxed text-fg-3">
-            객관식은 퀵폴(1점~5점, 5점이 가장 좋음), 주관식은 핑으로 넣어요. 진행 화면 [추가] → [템플릿]의 ‘{SATISFACTION_TITLE}’ 묶음에서 골라 넣을 수도 있어요.
+            링크로 보낼 때와 같은 한 화면 설문을 지금 교육생 화면에 띄워요. 아직 답하지 않은 교육생에게 참여 창이 뜨고, 응답은 [설문 결과]에 함께 모여요.
           </p>
-          <Button className="mt-3" size="sm" variant="secondary" loading={busy} icon={<ListPlus className="size-4 stroke-[1.5]" />} onClick={() => void addAsPings()}>
-            {survey ? '이 조사지를 핑으로 넣기' : '기본 조사지를 핑으로 넣기'}
-          </Button>
+          {survey?.status === 'open' ? (
+            <div className="mt-3 flex items-center gap-2">
+              <Badge tone="success" size="sm">교육생 화면에 띄우는 중</Badge>
+              <Button size="sm" variant="secondary" loading={busy} onClick={() => void closeInRoom()}>
+                설문 닫기
+              </Button>
+            </div>
+          ) : (
+            <Button className="mt-3" size="sm" loading={busy} icon={<MonitorSmartphone className="size-4 stroke-[1.5]" />} onClick={() => void openInRoom()}>
+              {survey ? '지금 교육생 화면에 띄우기' : '기본 조사지를 교육생 화면에 띄우기'}
+            </Button>
+          )}
         </div>
       )}
 

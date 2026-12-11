@@ -3,10 +3,14 @@ import { Link } from 'react-router'
 import { BarChart3, BookmarkPlus, Check, LibraryBig, MessageSquareText, Plus, X } from 'lucide-react'
 import type { Attachment, PingSet, PingSetItem, PollMeta, PollOption, RallyNode } from '@/lib/types'
 import { listTemplateGroups } from '@/lib/templates'
+import { backend } from '@/lib/backend'
+import { roomPhase } from '@/lib/hooks'
+import { errorMessage } from '@/lib/errors'
+import { findSatisfactionTemplate, openSatisfactionInRoom, pickSatisfactionSurvey, satisfactionPreset } from '@/lib/surveyPresets'
 import { cn, uuid } from '@/lib/utils'
 import { Button } from '../ui/Button'
 import { Checkbox, Segmented, Switch } from '../ui/Controls'
-import { BallLoader } from '../ui/Feedback'
+import { BallLoader, useToast } from '../ui/Feedback'
 import { Modal } from '../ui/Overlay'
 import { Composer } from '../rally/Composer'
 
@@ -147,6 +151,8 @@ export function PingEditorModal({
 
         {tab === 'template' && onAddTemplates && (
           <TemplatePicker
+            roomId={roomId}
+            onDone={onClose}
             manageHref={manageHref}
             onAdd={async (items) => {
               await onAddTemplates(items)
@@ -263,7 +269,7 @@ function PresetButton({ active, onClick, children, title, square }: { active: bo
 }
 
 // ---------------------------------------------------------------------------
-function TemplatePicker({ onAdd, manageHref }: { onAdd: (items: PingSetItem[]) => Promise<void>; manageHref?: string }) {
+function TemplatePicker({ onAdd, manageHref, roomId, onDone }: { onAdd: (items: PingSetItem[]) => Promise<void>; manageHref?: string; roomId: string; onDone: () => void }) {
   const [groups, setGroups] = useState<PingSet[] | null>(null)
   const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -284,11 +290,14 @@ function TemplatePicker({ onAdd, manageHref }: { onAdd: (items: PingSetItem[]) =
   if (groups === null) return <BallLoader className="py-10" />
   if (groups.every((g) => g.pings.length === 0)) {
     return (
+      <div className="space-y-6">
+      <SatisfactionTemplateRow roomId={roomId} onDone={onDone} />
       <div className="rounded-xl border border-dashed border-line-strong px-5 py-8 text-center">
         <p className="text-[15px]">저장한 템플릿이 없어요</p>
         <p className="mx-auto mt-2 max-w-sm text-[13px] leading-relaxed text-fg-3">
           핑을 만들 때 [내 템플릿에도 저장]을 켜거나, 진행 화면에서 핑의 ⋯ 메뉴 → [템플릿으로 저장]을 누르면 여기에 모여요.
         </p>
+      </div>
       </div>
     )
   }
@@ -296,6 +305,7 @@ function TemplatePicker({ onAdd, manageHref }: { onAdd: (items: PingSetItem[]) =
   return (
     <div>
       <div className="space-y-6">
+        <SatisfactionTemplateRow roomId={roomId} onDone={onDone} />
         {groups
           .filter((g) => g.pings.length > 0)
           .map((g) => {
@@ -368,5 +378,69 @@ function TemplatePicker({ onAdd, manageHref }: { onAdd: (items: PingSetItem[]) =
         </Button>
       </div>
     </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+/**
+ * 만족도 조사 템플릿: 문항을 핑으로 흩지 않고, 링크로 보낼 때와 같은 한 화면 설문을 교육생 화면에 한꺼번에 띄운다.
+ * 문항은 [관리] → [만족도 조사] → [문항 고치기]에서 바꾼다.
+ */
+function SatisfactionTemplateRow({ roomId, onDone }: { roomId: string; onDone: () => void }) {
+  const toast = useToast()
+  const [info, setInfo] = useState<{ live: boolean; title: string; count: number; open: boolean } | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
+      const [room, list, tpls] = await Promise.all([backend.getRoom(roomId), backend.listRoomSurveys(roomId), backend.listSurveyTemplates()])
+      const s = pickSatisfactionSurvey(list)
+      const t = s ?? findSatisfactionTemplate(tpls) ?? satisfactionPreset()
+      if (alive) setInfo({ live: roomPhase(room) === 'live', title: t.title, count: t.questions.length, open: s?.status === 'open' })
+    })().catch(() => alive && setInfo(null))
+    return () => {
+      alive = false
+    }
+  }, [roomId])
+  if (!info) return null
+  return (
+    <section>
+      <p className="mb-2 text-[13px] text-fg-2">설문 템플릿</p>
+      <div className="flex items-center gap-3 rounded-xl px-4 py-3 ring-1 ring-line">
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5 text-[11.5px] text-fg-3">
+            <span className="size-1.5 rounded-full bg-pong-500" /> 설문 · 한 화면에서 한꺼번에
+          </span>
+          <span className="mt-0.5 block truncate text-[14px]">
+            {info.title} <span className="text-fg-3">· {info.count}문항</span>
+          </span>
+        </span>
+        {info.open ? (
+          <span className="shrink-0 text-xs text-success">교육생 화면에 띄우는 중</span>
+        ) : (
+          <Button
+            size="sm"
+            variant="pong"
+            disabled={!info.live}
+            loading={busy}
+            title={info.live ? undefined : '강의를 시작한 뒤 띄울 수 있어요'}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                await openSatisfactionInRoom(roomId)
+                toast.show('교육생 화면에 만족도 조사를 띄웠어요. 아직 답하지 않은 교육생에게 참여 창이 떠요.')
+                onDone()
+              } catch (e) {
+                toast.show(errorMessage(e), 'danger')
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            교육생 화면에 띄우기
+          </Button>
+        )}
+      </div>
+    </section>
   )
 }

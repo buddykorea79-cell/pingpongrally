@@ -1,5 +1,5 @@
 import { backend } from './backend'
-import type { PingSet, PingSetItem, SurveyQuestion, SurveyTemplate } from './types'
+import type { RoomSurvey, SurveyQuestion, SurveyTemplate } from './types'
 
 /**
  * 기본 만족도 조사지. 어느 교육에나 쓸 수 있는 일반 문항으로 시작하고,
@@ -29,59 +29,6 @@ export function satisfactionPreset(): Pick<SurveyTemplate, 'title' | 'descriptio
   }
 }
 
-/**
- * 설문 문항을 핑 템플릿 항목으로 바꾼다(강의 중 핑으로 진행할 때).
- * 척도·객관식 → 퀵폴(1점~5점, 5점이 가장 좋음), 주관식 → 핑(교육생이 퐁으로 답함).
- */
-export function surveyToPingItems(questions: SurveyQuestion[]): PingSetItem[] {
-  return questions.map((q) => {
-    if (q.type === 'scale') {
-      const min = q.scale?.min ?? 1
-      const max = Math.min(q.scale?.max ?? 5, min + 5)
-      const hint = q.scale?.minLabel || q.scale?.maxLabel ? ` (${min}점 ${q.scale?.minLabel ?? ''} ~ ${max}점 ${q.scale?.maxLabel ?? ''})` : ''
-      return {
-        type: 'poll',
-        content: `${q.title}${hint}`,
-        attachments: [],
-        meta: { options: Array.from({ length: max - min + 1 }, (_, i) => ({ id: `o${i + 1}`, label: `${min + i}점` })), multiple: false, show_results: 'after_close' },
-      }
-    }
-    if ((q.type === 'single' || q.type === 'multiple') && (q.options?.length ?? 0) >= 2) {
-      return {
-        type: 'poll',
-        content: q.title,
-        attachments: [],
-        meta: { options: q.options!.slice(0, 6).map((label, i) => ({ id: `o${i + 1}`, label })), multiple: q.type === 'multiple', show_results: 'after_close' },
-      }
-    }
-    return { type: 'ping', content: `${q.title}${q.required ? '' : ' (선택)'}`, attachments: [] }
-  })
-}
-
-/** 핑 템플릿에 '만족도 조사' 묶음이 없으면 기본 문항으로 넣는다(지운 뒤에는 다시 넣지 않음). */
-export async function ensureSatisfactionPingSet(sets: PingSet[]): Promise<PingSet[]> {
-  if (sets.some((s) => s.title === SATISFACTION_TITLE)) return sets
-  const session = await backend.getSession().catch(() => null)
-  if (!session || session.isAnonymous) return sets
-  const key = `ppr-sat-pingset:${session.userId}`
-  if (localStorage.getItem(key)) return sets
-  localStorage.setItem(key, '1') // 두 화면이 동시에 불러도 한 번만 만든다
-  try {
-    const set = await backend.savePingSet({ title: SATISFACTION_TITLE, pings: surveyToPingItems(satisfactionPreset().questions) })
-    return [...sets, set]
-  } catch {
-    localStorage.removeItem(key)
-    return sets
-  }
-}
-
-/** 이 강의에 만족도 조사를 핑으로 넣는다. 핑 템플릿의 '만족도 조사' 묶음이 있으면 그걸, 없으면 주어진 문항(또는 기본)으로. */
-export async function satisfactionPingItems(questions?: SurveyQuestion[]): Promise<PingSetItem[]> {
-  if (questions?.length) return surveyToPingItems(questions)
-  const saved = (await backend.listPingSets()).find((s) => s.title === SATISFACTION_TITLE)
-  return saved?.pings.length ? saved.pings : surveyToPingItems(satisfactionPreset().questions)
-}
-
 /** 내 설문 템플릿 중 만족도 조사지(제목에 '만족도') */
 export function findSatisfactionTemplate(list: SurveyTemplate[]) {
   return list.find((t) => t.title === SATISFACTION_TITLE) ?? list.find((t) => t.title.includes('만족도'))
@@ -92,6 +39,19 @@ export async function ensureSatisfactionTemplate(): Promise<SurveyTemplate> {
   const found = findSatisfactionTemplate(await backend.listSurveyTemplates())
   if (found) return found
   return backend.saveSurveyTemplate(satisfactionPreset())
+}
+
+/** 강의에 붙인 사후 설문 중 만족도 조사(없으면 마지막 사후 설문) */
+export function pickSatisfactionSurvey(list: RoomSurvey[]): RoomSurvey | null {
+  const posts = list.filter((s) => s.timing === 'post')
+  return posts.find((s) => s.title.includes('만족도')) ?? posts[posts.length - 1] ?? null
+}
+
+/** 강의 중에 만족도 조사를 교육생 화면에 한꺼번에 띄운다. 붙인 게 없으면 내 만족도 조사지(없으면 기본)를 붙인다. */
+export async function openSatisfactionInRoom(roomId: string): Promise<RoomSurvey> {
+  let s = pickSatisfactionSurvey(await backend.listRoomSurveys(roomId))
+  if (!s) s = await backend.attachSurvey(roomId, (await ensureSatisfactionTemplate()).id, 'post', true)
+  return s.status === 'open' ? s : backend.updateRoomSurvey(s.id, { status: 'open' })
 }
 
 /** 문자 기본 문구. 링크는 꼭 들어가야 한다(서버가 확인). */

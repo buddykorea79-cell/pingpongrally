@@ -168,7 +168,17 @@ export default function Rally() {
         .catch(() => {})
     }
   }, [openSurveys, answered])
-  const pendingSurvey = openSurveys.find((s) => answered[s.id] === false)
+  // 강의 중·사후 설문(만족도 조사 등)을 사전 설문보다 먼저 안내한다
+  const promptable = openSurveys.find((s) => answered[s.id] === false && s.timing !== 'pre')
+  const pendingSurvey = promptable ?? openSurveys.find((s) => answered[s.id] === false)
+  // 강사가 강의 중에 설문(만족도 조사 등)을 열면 아직 답하지 않은 교육생에게 참여 창을 한 번 띄운다.
+  const [surveyPromptSeen, setSurveyPromptSeen] = useState<Record<string, boolean>>({})
+  const surveyPrompt =
+    promptable && !surveyPromptSeen[promptable.id] && !sessionStorage.getItem(`ppr-survey-prompt:${promptable.id}`) ? promptable : null
+  const closeSurveyPrompt = (id: string) => {
+    sessionStorage.setItem(`ppr-survey-prompt:${id}`, '1')
+    setSurveyPromptSeen((m) => ({ ...m, [id]: true }))
+  }
 
   const phase = roomPhase(room, now)
   // 강의가 끝난 뒤에는 링크가 열린 설문(만족도 조사)만 링크 화면에서 답한다.
@@ -615,6 +625,32 @@ export default function Rally() {
 
       <Modal open={listOpen} onClose={() => setListOpen(false)} title={`핑 목록 ${openPings.length}`} size="md">
         {pingList}
+      </Modal>
+
+      <Modal
+        open={!!surveyPrompt && !composerOpen && !(regPrompt && registered === false && !regPromptClosed)}
+        onClose={() => surveyPrompt && closeSurveyPrompt(surveyPrompt.id)}
+        title={surveyPrompt?.title ?? '설문'}
+        description={`${surveyPrompt?.questions.length ?? 0}문항을 한 화면에서 답해요. ${surveyPrompt?.anonymous ? '응답은 익명으로 집계돼요.' : ''}`}
+        size="sm"
+      >
+        <div className="flex flex-col gap-2 pb-1">
+          <Button
+            block
+            variant="pong"
+            icon={<ClipboardList className="size-4 stroke-[1.5]" />}
+            onClick={() => {
+              if (!surveyPrompt) return
+              closeSurveyPrompt(surveyPrompt.id)
+              nav(surveyHref(surveyPrompt))
+            }}
+          >
+            지금 참여하기
+          </Button>
+          <Button block variant="ghost" onClick={() => surveyPrompt && closeSurveyPrompt(surveyPrompt.id)}>
+            나중에
+          </Button>
+        </div>
       </Modal>
 
       <Modal

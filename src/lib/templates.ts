@@ -1,5 +1,4 @@
 import { backend } from './backend'
-import { ensureSatisfactionPingSet } from './surveyPresets'
 import type { PingSet, PingSetItem, RallyNode } from './types'
 
 /**
@@ -42,7 +41,6 @@ export async function addToMyTemplates(item: PingSetItem): Promise<{ set: PingSe
 
 /** 템플릿 묶음 목록: '내 템플릿'을 맨 앞에 */
 export async function listTemplateGroups(): Promise<PingSet[]> {
-  // 기본 '만족도 조사' 묶음(퀵폴·핑)을 한 번 넣어 둔다
-  const sets = await ensureSatisfactionPingSet(await backend.listPingSets())
+  const sets = await backend.listPingSets()
   return sets.slice().sort((a, b) => Number(b.title === MY_TEMPLATES) - Number(a.title === MY_TEMPLATES))
 }
