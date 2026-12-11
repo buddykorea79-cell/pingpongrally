@@ -27,6 +27,17 @@ interface Settings {
   progress: DrawProgress
 }
 const SETTINGS_KEY = 'ppr-prize-settings'
+/** 추첨에서 뺄 참석자(강사·운영진 등). 강의별로 이 브라우저에 저장한다. */
+const excludedKey = (roomId: string) => `ppr-prize-excluded:${roomId}`
+const loadExcluded = (roomId?: string): Set<string> => {
+  if (!roomId) return new Set()
+  try {
+    const v = JSON.parse(localStorage.getItem(excludedKey(roomId)) || '[]')
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
 const loadSettings = (): Settings => {
   try {
     return { sound: true, speed: 'normal', progress: 'manual', ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') as Partial<Settings>) }
@@ -51,6 +62,12 @@ export default function Prize() {
   const [stage, setStage] = useState<PrizeDraw | null>(null)
   const [redraw, setRedraw] = useState<{ draw: PrizeDraw; order: number; nameMasked: string; last4: string } | null>(null)
   const [showPhone, setShowPhone] = useState(false)
+  const [excluded, setExcludedState] = useState<Set<string>>(() => loadExcluded(id))
+  useEffect(() => setExcludedState(loadExcluded(id)), [id])
+  const setExcluded = (next: Set<string>) => {
+    setExcludedState(next)
+    if (id) localStorage.setItem(excludedKey(id), JSON.stringify([...next]))
+  }
   useDocumentTitle(room ? `경품 추첨 · ${room.title}` : '경품 추첨')
 
   const setSettings = (p: Partial<Settings>) =>
@@ -86,6 +103,9 @@ export default function Prize() {
   const people = useMemo(() => entries.map(toPerson), [entries])
   const wonIds = useMemo(() => new Set(draws.flatMap((d) => d.winners.filter((w) => w.status === 'won').map((w) => w.entry_id))), [draws])
   const totalWon = wonIds.size
+  // 추첨에 넣을 사람 = 등록 참석자 − 제외로 고른 사람
+  const drawPeople = useMemo(() => people.filter((p) => !excluded.has(p.id)), [people, excluded])
+  const excludedCount = people.length - drawPeople.length
 
   if (room === undefined) return <HostShell wide bare><BallLoader className="min-h-[60dvh]" /></HostShell>
   if (!room) return <HostShell><EmptyState title="강의를 찾을 수 없어요" /></HostShell>
@@ -117,7 +137,7 @@ export default function Prize() {
     })
     if (!ok) return
     try {
-      const pool = eligiblePool(people, draws, d.exclude_prev, d.id)
+      const pool = eligiblePool(drawPeople, draws, d.exclude_prev, d.id)
       if (!pool.length) throw new Error('다시 뽑을 수 있는 참석자가 없어요.')
       const [pick] = pickWinners(pool, 1)
       const nextOrder = Math.max(...d.winners.map((x) => x.order)) + 1
@@ -177,24 +197,25 @@ export default function Prize() {
         <div className="grid gap-3 sm:grid-cols-3">
           <Stat label="등록 참석자" value={entries.length} tone="ping" sub={r.registration === 'open' ? '등록 받는 중' : r.registration === 'closed' ? '등록 마감' : '참석자 등록이 꺼져 있어요'} />
           <Stat label="추첨 차수" value={draws.length} tone="pong" sub={draws.length ? `마지막 ${draws[draws.length - 1].label}` : '아직 없음'} />
-          <Stat label="당첨자" value={totalWon} tone="reply" sub={`남은 추첨 대상 ${Math.max(0, entries.length - totalWon)}명`} />
+          <Stat label="당첨자" value={totalWon} tone="reply" sub={`남은 추첨 대상 ${drawPeople.filter((p) => !wonIds.has(p.id)).length}명${excludedCount ? ` · 제외 ${excludedCount}명` : ''}`} />
         </div>
 
         <Segmented
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'entries', label: `1. 추첨 대상 · 참석자 ${entries.length}`, icon: <Users /> },
+            { value: 'entries', label: `1. 추첨 대상 · 참석자 ${entries.length}${excludedCount ? ` (제외 ${excludedCount})` : ''}`, icon: <Users /> },
             { value: 'draw', label: '2. 추첨하기', icon: <Gift /> },
             { value: 'results', label: `3. 결과 ${draws.length}`, icon: <Trophy /> },
           ]}
         />
 
-        {tab === 'entries' && <EntriesTab room={r} entries={entries} wonIds={wonIds} showPhone={showPhone} />}
+        {tab === 'entries' && <EntriesTab room={r} entries={entries} wonIds={wonIds} showPhone={showPhone} excluded={excluded} onExcluded={setExcluded} />}
         {tab === 'draw' && (
           <DrawTab
             room={r}
-            people={people}
+            people={drawPeople}
+            excludedCount={excludedCount}
             draws={draws}
             settings={settings}
             setSettings={setSettings}
@@ -250,16 +271,40 @@ export default function Prize() {
 // ---------------------------------------------------------------------------
 // 1. 추첨 대상 · 등록 참석자
 // ---------------------------------------------------------------------------
-function EntriesTab({ room, entries, wonIds, showPhone }: { room: Room; entries: DrawEntry[]; wonIds: Set<string>; showPhone: boolean }) {
+function EntriesTab({
+  room,
+  entries,
+  wonIds,
+  showPhone,
+  excluded,
+  onExcluded,
+}: {
+  room: Room
+  entries: DrawEntry[]
+  wonIds: Set<string>
+  showPhone: boolean
+  excluded: Set<string>
+  onExcluded: (next: Set<string>) => void
+}) {
   const [q, setQ] = useState('')
+  const [onlyExcluded, setOnlyExcluded] = useState(false)
+  const excludedCount = entries.filter((e) => excluded.has(e.id)).length
+  const toggle = (entryId: string, on: boolean) => {
+    const next = new Set(excluded)
+    if (on) next.add(entryId)
+    else next.delete(entryId)
+    onExcluded(next)
+  }
   const showOrg = entries.some((e) => e.org)
   const hasPhone = entries.some((e) => e.phone)
 
   const visible = useMemo(() => {
     const t = q.trim()
-    if (!t) return entries
-    return entries.filter((e) => [e.org, e.dept, e.name, e.last4].some((x) => x.includes(t)))
-  }, [entries, q])
+    const base = onlyExcluded ? entries.filter((e) => excluded.has(e.id)) : entries
+    if (!t) return base
+    return base.filter((e) => [e.org, e.dept, e.name, e.last4].some((x) => x.includes(t)))
+  }, [entries, q, onlyExcluded, excluded])
+  const allVisibleExcluded = visible.length > 0 && visible.every((e) => excluded.has(e.id))
 
   const regStatus =
     room.registration === 'open' ? (
@@ -275,7 +320,25 @@ function EntriesTab({ room, entries, wonIds, showPhone }: { room: Room; entries:
       <section className="overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
         <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-4">
           <h2 className="text-[15px] font-medium">등록 참석자</h2>
-          <span className="tabular text-sm text-fg-3">{entries.length}명</span>
+          <span className="tabular text-sm text-fg-3">
+            {entries.length}명{excludedCount > 0 && <> · 추첨 제외 <b className="text-danger">{excludedCount}</b>명</>}
+          </span>
+          {excludedCount > 0 && (
+            <>
+              <button onClick={() => setOnlyExcluded((v) => !v)} className={cn('h-7 rounded-md px-2 text-xs ring-1 ring-inset ring-line hover:text-fg', onlyExcluded ? 'bg-surface-3 text-fg' : 'text-fg-2')}>
+                {onlyExcluded ? '전체 보기' : '제외만 보기'}
+              </button>
+              <button
+                onClick={() => {
+                  onExcluded(new Set())
+                  setOnlyExcluded(false)
+                }}
+                className="h-7 rounded-md px-2 text-xs text-fg-3 hover:text-fg"
+              >
+                제외 모두 풀기
+              </button>
+            </>
+          )}
           <label className="ml-auto flex h-8 items-center gap-2 rounded-lg px-3 ring-1 ring-inset ring-line focus-within:ring-fg/60">
             <Search className="size-3.5 stroke-[1.5] text-fg-3" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="이름·소속·추첨번호" className="w-40 bg-transparent text-sm outline-none" />
@@ -284,7 +347,7 @@ function EntriesTab({ room, entries, wonIds, showPhone }: { room: Room; entries:
         {visible.length === 0 ? (
           <EmptyState
             icon={<Users />}
-            title={entries.length ? '조건에 맞는 참석자가 없어요' : '아직 등록한 참석자가 없어요'}
+            title={entries.length ? (onlyExcluded && !q.trim() ? '추첨 제외로 고른 참석자가 없어요' : '조건에 맞는 참석자가 없어요') : '아직 등록한 참석자가 없어요'}
             description={entries.length ? undefined : '진행 화면에서 [참석자 등록]을 누르면 교육생 화면에 등록 창이 떠요. 등록한 사람이 바로 여기 추첨 대상으로 들어와요.'}
           />
         ) : (
@@ -292,7 +355,20 @@ function EntriesTab({ room, entries, wonIds, showPhone }: { room: Room; entries:
             <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="sticky top-0 z-10 border-b border-line bg-surface text-xs text-fg-3">
                 <tr>
-                  <th className="px-5 py-3">번호</th>
+                  <th className="w-[84px] py-3 pl-5 pr-2">
+                    <Checkbox
+                      checked={allVisibleExcluded}
+                      onChange={(on) => {
+                        const next = new Set(excluded)
+                        visible.forEach((e) => (on ? next.add(e.id) : next.delete(e.id)))
+                        onExcluded(next)
+                      }}
+                      tone="ping"
+                    >
+                      <span className="text-xs text-fg-3">제외</span>
+                    </Checkbox>
+                  </th>
+                  <th className="px-3 py-3">번호</th>
                   {showOrg && <th className="px-3 py-3">소속 기관</th>}
                   <th className="px-3 py-3">부서</th>
                   <th className="px-3 py-3">성명</th>
@@ -303,12 +379,18 @@ function EntriesTab({ room, entries, wonIds, showPhone }: { room: Room; entries:
               </thead>
               <tbody className="divide-y divide-line">
                 {visible.map((e) => (
-                  <tr key={e.id} className="transition hover:bg-surface-2">
-                    <td className="tabular px-5 py-3 text-fg-3">{entries.indexOf(e) + 1}</td>
+                  <tr key={e.id} className={cn('transition hover:bg-surface-2', excluded.has(e.id) && 'bg-surface-2/60 text-fg-3 [&_td]:text-fg-3')}>
+                    <td className="py-3 pl-5 pr-2">
+                      <Checkbox checked={excluded.has(e.id)} onChange={(on) => toggle(e.id, on)} tone="ping">
+                        <span className="sr-only">{e.name} 추첨 제외</span>
+                      </Checkbox>
+                    </td>
+                    <td className="tabular px-3 py-3 text-fg-3">{entries.indexOf(e) + 1}</td>
                     {showOrg && <td className="px-3 py-3">{e.org || <span className="text-fg-3">—</span>}</td>}
                     <td className="px-3 py-3">{e.dept}</td>
                     <td className="px-3 py-3 text-fg">
                       {e.name} {wonIds.has(e.id) && <Badge tone="ping" size="sm" className="ml-1">당첨</Badge>}
+                      {excluded.has(e.id) && <Badge tone="outline" size="sm" className="ml-1">추첨 제외</Badge>}
                     </td>
                     {hasPhone && <td className="tabular px-3 py-3 text-fg-2">{phoneText(e.phone, showPhone)}</td>}
                     <td className="px-3 py-3 font-mono text-fg">{e.last4}</td>
@@ -336,6 +418,7 @@ function EntriesTab({ room, entries, wonIds, showPhone }: { room: Room; entries:
             <li>· 진행 화면에서 [참석자 등록 받기]를 켜고 [참석자 등록]을 누르면 교육생 화면에 등록 창이 떠요.</li>
             <li>· 추첨번호는 휴대폰 번호 뒷 4자리예요. 휴대폰을 받지 않은 강의는 등록 순번이에요.</li>
             <li>· 늦게 등록한 사람도 [새로고침]하면 바로 대상에 들어가요.</li>
+            <li>· 강사·운영진처럼 추첨에서 뺄 사람은 왼쪽 [제외]를 체크하세요. 이 브라우저에 강의별로 저장되고, 추첨과 재추첨 모두에서 빠져요.</li>
           </ul>
         </section>
       </aside>
@@ -349,6 +432,7 @@ function EntriesTab({ room, entries, wonIds, showPhone }: { room: Room; entries:
 function DrawTab({
   room,
   people,
+  excludedCount,
   draws,
   settings,
   setSettings,
@@ -356,6 +440,7 @@ function DrawTab({
 }: {
   room: Room
   people: ReturnType<typeof toPerson>[]
+  excludedCount: number
   draws: PrizeDraw[]
   settings: Settings
   setSettings: (p: Partial<Settings>) => void
@@ -386,7 +471,11 @@ function DrawTab({
   if (!people.length)
     return (
       <section className="rounded-2xl bg-surface ring-1 ring-line">
-        <EmptyState icon={<Users />} title="아직 등록한 참석자가 없어요" description="진행 화면에서 [참석자 등록]을 누르면 교육생이 등록하고, 등록한 사람이 바로 추첨 대상이 돼요." />
+        {excludedCount ? (
+          <EmptyState icon={<Users />} title="추첨할 참석자가 없어요" description={`등록 참석자 ${excludedCount}명이 모두 추첨 제외로 골라져 있어요. [1. 추첨 대상]에서 제외를 풀어 주세요.`} />
+        ) : (
+          <EmptyState icon={<Users />} title="아직 등록한 참석자가 없어요" description="진행 화면에서 [참석자 등록]을 누르면 교육생이 등록하고, 등록한 사람이 바로 추첨 대상이 돼요." />
+        )}
       </section>
     )
 
@@ -449,7 +538,7 @@ function DrawTab({
             <span className="text-[14px]">이전 차수 당첨자(불참 취소 포함) 제외</span>
           </Checkbox>
           <span className="tabular text-[13px] text-fg-2">
-            추첨 대상 <b className="text-fg">{pool.length}</b>명{exclude && people.length > pool.length && <> · {people.length - pool.length}명 제외</>}
+            추첨 대상 <b className="text-fg">{pool.length}</b>명{exclude && people.length > pool.length && <> · 이전 당첨 {people.length - pool.length}명 제외</>}{excludedCount > 0 && <> · 직접 제외 {excludedCount}명</>}
           </span>
         </div>
 
