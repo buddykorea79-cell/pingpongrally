@@ -84,6 +84,8 @@ export interface RegistrationLookup {
   phone_purpose: string
   purge_pii_at: string | null
   roster_orgs: string[]
+  /** 경품 추첨을 켠 강의면 동의 문안에 추첨 목적을 함께 적는다 */
+  prize_enabled?: boolean
 }
 
 export interface RoomMember {

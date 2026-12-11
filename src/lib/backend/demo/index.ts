@@ -819,6 +819,7 @@ export function createDemoBackend(): Backend {
         phone_purpose: r.phone_purpose,
         purge_pii_at: r.purge_pii_at,
         roster_orgs: [...new Set(roster.map((x) => x.org).filter(Boolean))],
+        prize_enabled: !!r.prize_enabled,
       }
       return out
     },

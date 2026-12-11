@@ -345,7 +345,7 @@ function RegisterForm({
           <Checkbox checked={agree} onChange={setAgree}>
             <span className="text-[14.5px]">개인정보 수집·이용에 동의합니다</span> <span className="text-ping-500">(필수)</span>
             <span className="mt-1 block text-[12.5px] leading-relaxed text-fg-3">
-              {info.controller_name || '강사'} · 참석 확인 목적 · 소속·부서·성명 · 강의 종료 7일 뒤 자동 파기
+              {info.controller_name || '강사'} · 참석 확인{info.prize_enabled ? '·경품 추첨' : ''} 목적 · 소속·부서·성명 · 강의 종료 7일 뒤 자동 파기
             </span>
           </Checkbox>
         </div>
