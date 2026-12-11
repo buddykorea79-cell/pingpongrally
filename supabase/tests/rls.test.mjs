@@ -453,6 +453,42 @@ await ok('강사가 추첨 차수 저장', async () => {
 await rejects('같은 차수 번호는 한 번만', () => as('host', `insert into prize_draws (room_id, round_no, winner_count, method) values ($1, 1, 1, 'lotto')`, [room.id]), 'prize_draws_round_uniq')
 await ok('응모자·다른 강사는 추첨 기록을 못 봄', async () => (await as('s1', `select * from prize_draws`)).rows.length + (await as('other', `select * from prize_draws`)).rows.length)
 
+console.log('\n[만족도 조사 링크]')
+let rs2
+await ok('설문을 붙이면 링크 토큰은 서버가 정하고 링크는 닫혀 있음', async () => {
+  rs2 = one(await as('host', `insert into room_surveys (room_id, template_id, title, questions, timing, anonymous, status, link_token, link_until) values ($1, $2, '교육 만족도 조사', $3, 'post', true, 'ready', 'aaaaaaaaaaaa', now() + interval '1 day') returning *`, [room.id, tpl.id, JSON.stringify(tpl.questions)]))
+  if (rs2.link_token === 'aaaaaaaaaaaa' || rs2.link_until !== null || !/^[0-9a-f]{12}$/.test(rs2.link_token)) throw new Error(JSON.stringify([rs2.link_token, rs2.link_until]))
+  return rs2.status
+})
+await ok('링크를 열기 전에는 survey_link_lookup 이 null', async () => one(await as('other', `select survey_link_lookup($1) r`, [rs2.link_token])).r)
+await ok('강사가 링크 열기: 기한은 최대 14일로 줄고 설문이 열림', async () => {
+  const r = one(await as('host', `update room_surveys set link_until = now() + interval '30 days', link_token = 'bbbbbbbbbbbb' where id = $1 returning *`, [rs2.id]))
+  const days = (new Date(r.link_until) - Date.now()) / 86400000
+  if (r.link_token !== rs2.link_token || days > 14.01 || r.status !== 'open') throw new Error(JSON.stringify([r.link_token, days, r.status]))
+  return [r.status, Math.round(days)]
+})
+await ok('교육생은 링크를 열 수 없음(0행)', async () => {
+  const n = (await as('s1', `update room_surveys set link_until = now() + interval '1 day' where id = $1 returning id`, [rs2.id])).rows.length
+  if (n) throw new Error('updated')
+  return n
+})
+await ok('강의실에 없는 사람도 링크로 조회(공개 정보만)', async () => {
+  const r = one(await as('other', `select survey_link_lookup($1) r`, [rs2.link_token])).r
+  if ('host_id' in r || 'link_token' in r || 'room_id' in r) throw new Error('leak')
+  return [r.open, r.title, r.mine]
+})
+await ok('링크로 응답 후 고치기(한 사람 한 행)', async () => {
+  await as('other', `select submit_survey_link($1, '{"q1":3}'::jsonb)`, [rs2.link_token])
+  await as('other', `select submit_survey_link($1, '{"q1":5}'::jsonb)`, [rs2.link_token])
+  const n = one(await as('host', `select count(*)::int n from jsonb_array_elements(survey_results($1))`, [rs2.id])).n
+  const mine = one(await as('other', `select survey_link_lookup($1) r`, [rs2.link_token])).r.mine.answers
+  if (n !== 1 || mine.q1 !== 5) throw new Error(JSON.stringify([n, mine]))
+  return [n, mine]
+})
+await rejects('답이 객체가 아니면 거부', () => as('s1', `select submit_survey_link($1, '[1]'::jsonb)`, [rs2.link_token]), 'invalid_answers')
+await rejects('틀린 토큰 거부', () => as('s1', `select submit_survey_link('ffffffffffff', '{}'::jsonb)`), 'survey_not_found')
+await rejects('문자 발송 기록은 클라이언트가 못 씀', () => as('host', `insert into sms_sends (room_id, host_id) values ($1, $2)`, [room.id, U.host]), '')
+
 await ok('close_room → 종료, 7일 뒤 파기', async () => {
   const r = one(await as('host', `select * from close_room($1)`, [room.id]))
   return [r.status, Math.round((new Date(r.purge_pii_at) - new Date(r.closed_at)) / 86400000)]
@@ -472,6 +508,32 @@ await ok('종료 후에는 새 강의실을 만들 수 있음', async () => {
   return r.status
 })
 await ok('설문 자동 닫힘', async () => one(await as('host', `select status from room_surveys where id = $1`, [rs.id])).status)
+await ok('링크가 열린 설문은 강의를 끝내도 열려 있음', async () => one(await as('host', `select status from room_surveys where id = $1`, [rs2.id])).status)
+await ok('링크 기한은 개인정보 파기 시각을 넘지 않음', async () => {
+  const r = one(await as('host', `select s.link_until <= r.purge_pii_at ok from room_surveys s join rooms r on r.id = s.room_id where s.id = $1`, [rs2.id]))
+  if (!r.ok) throw new Error('over')
+  return r.ok
+})
+await ok('종료 후에도 링크로 응답', async () => one(await as('s2', `select (submit_survey_link($1, '{"q1":4}'::jsonb)).room_id = $2 ok`, [rs2.link_token, room.id])).ok)
+await ok('강사가 링크 닫기(과거 시각)', async () => {
+  await as('host', `update room_surveys set link_until = now() - interval '1 second' where id = $1`, [rs2.id])
+  return one(await as('other', `select survey_link_lookup($1) r`, [rs2.link_token])).r.open
+})
+await rejects('닫힌 링크로 응답 거부', () => as('other', `select submit_survey_link($1, '{"q1":1}'::jsonb)`, [rs2.link_token]), 'survey_closed')
+await ok('만료 작업이 링크 기한 지난 설문을 닫음', async () => {
+  await db.exec('set role service_role')
+  try {
+    await db.query(`select close_expired_rooms()`)
+  } finally {
+    await db.exec('reset role')
+  }
+  return one(await as('host', `select status from room_surveys where id = $1`, [rs2.id])).status
+})
+await ok('설문을 닫으면 링크도 닫힘', async () => {
+  const r = one(await as('host', `update room_surveys set link_until = now() + interval '1 day' where id = $1 returning status`, [rs2.id]))
+  const c = one(await as('host', `update room_surveys set status = 'closed' where id = $1 returning link_until <= now() closed`, [rs2.id]))
+  return [r.status, c.closed]
+})
 await ok('purge_pii_now', async () => {
   await as('host', `select purge_pii_now($1)`, [room.id])
   const a = (await as('host', `select count(*)::int n from participants`)).rows[0].n

@@ -29,6 +29,7 @@ import { Input, Select, Textarea } from '@/components/ui/Field'
 import { Segmented, Switch } from '@/components/ui/Controls'
 import { Menu, Modal } from '@/components/ui/Overlay'
 import { QUESTION_TYPE_LABEL, SurveyForm } from '@/components/survey/SurveyForm'
+import { satisfactionPreset } from '@/lib/surveyPresets'
 
 const TYPE_ICON: Record<QuestionType, React.ReactNode> = {
   single: <CircleDot />,
@@ -66,10 +67,12 @@ export default function TemplateEditor() {
   const toast = useToast()
   const isNew = id === 'new'
   const [loading, setLoading] = useState(!isNew)
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
-  const [questions, setQuestions] = useState<SurveyQuestion[]>(() => [{ ...newQuestion('scale'), title: '오늘 강의에 얼마나 만족하셨나요?', required: true }])
-  const [dirty, setDirty] = useState(false)
+  // ?preset=satisfaction: 기본 교육 만족도 조사 문항으로 시작해 고쳐 쓴다
+  const [preset] = useState(() => (isNew && params.get('preset') === 'satisfaction' ? satisfactionPreset() : null))
+  const [title, setTitle] = useState(preset?.title ?? '')
+  const [description, setDescription] = useState(preset?.description ?? '')
+  const [questions, setQuestions] = useState<SurveyQuestion[]>(() => preset?.questions ?? [{ ...newQuestion('scale'), title: '오늘 강의에 얼마나 만족하셨나요?', required: true }])
+  const [dirty, setDirty] = useState(Boolean(preset))
   const [saving, setSaving] = useState(false)
   const [missing, setMissing] = useState(false)
   const [preview, setPreview] = useState<Record<string, SurveyAnswer>>({})

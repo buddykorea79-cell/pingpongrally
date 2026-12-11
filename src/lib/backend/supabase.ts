@@ -27,6 +27,9 @@ import type {
   SurveyTiming,
   ReactionCounts,
   ReactionKind,
+  SurveyLinkLookup,
+  SmsStatus,
+  SmsSendResult,
 } from '../types'
 import { AppError } from '../errors'
 import { uuid } from '../utils'
@@ -387,6 +390,45 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
     },
     async surveyResults(roomSurveyId) {
       return check(await sb.rpc('survey_results', { p_survey: roomSurveyId })) as SurveyResultRow[]
+    },
+
+    // ---------- 만족도 조사 링크·문자 ----------
+    async setSurveyLink(roomSurveyId, days) {
+      // 닫을 때는 지난 시각을 넣는다(서버 트리거가 열 때 기한을 줄인다).
+      const until = days > 0 ? new Date(Date.now() + days * 86_400_000).toISOString() : new Date(Date.now() - 1000).toISOString()
+      return check(await sb.from('room_surveys').update({ link_until: until }).eq('id', roomSurveyId).select().single()) as RoomSurvey
+    },
+    async lookupSurveyLink(token) {
+      return (check(await sb.rpc('survey_link_lookup', { p_token: token })) as SurveyLinkLookup | null) ?? null
+    },
+    async submitSurveyLink(token, answers) {
+      return check(await sb.rpc('submit_survey_link', { p_token: token, p_answers: answers })) as SurveyResponse
+    },
+    async smsStatus() {
+      try {
+        const { data, error } = await sb.functions.invoke('send-survey-sms', { body: { mode: 'status' } })
+        if (error || !data) return { configured: false, sender: null }
+        return data as SmsStatus
+      } catch {
+        // 함수를 아직 배포하지 않았으면 직접 보내기만 쓴다.
+        return { configured: false, sender: null }
+      }
+    },
+    async sendSurveySms(input) {
+      const { data, error } = await sb.functions.invoke('send-survey-sms', { body: input })
+      if (error) {
+        // 함수가 돌려준 { error: 코드 } 를 꺼내 화면 문구로 바꾼다.
+        let code = 'sms_provider_error'
+        const ctx = (error as { context?: Response }).context
+        try {
+          const body = ctx ? await ctx.json() : null
+          if (body?.error) code = body.error
+        } catch {
+          /* 본문이 JSON 이 아니면 기본 문구 */
+        }
+        throw new AppError(code)
+      }
+      return data as SmsSendResult
     },
 
     // ---------- 핑 세트 ----------

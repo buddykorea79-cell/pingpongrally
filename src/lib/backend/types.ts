@@ -29,6 +29,10 @@ import type {
   SurveyResultRow,
   SurveyTemplate,
   SurveyTiming,
+  SurveyLinkLookup,
+  SmsStatus,
+  SmsSendInput,
+  SmsSendResult,
 } from '../types'
 
 export interface Session {
@@ -156,11 +160,21 @@ export interface Backend {
   deleteSurveyTemplate(id: string): Promise<void>
   listRoomSurveys(roomId: string): Promise<RoomSurvey[]>
   attachSurvey(roomId: string, templateId: string, timing: SurveyTiming, anonymous: boolean): Promise<RoomSurvey>
-  updateRoomSurvey(id: string, patch: Partial<Pick<RoomSurvey, 'status' | 'timing' | 'anonymous'>>): Promise<RoomSurvey>
+  updateRoomSurvey(id: string, patch: Partial<Pick<RoomSurvey, 'status' | 'timing' | 'anonymous' | 'title' | 'description' | 'questions'>>): Promise<RoomSurvey>
   deleteRoomSurvey(id: string): Promise<void>
   getMySurveyResponse(roomSurveyId: string): Promise<SurveyResponse | null>
   submitSurveyResponse(roomSurveyId: string, answers: Record<string, SurveyAnswer>): Promise<SurveyResponse>
   surveyResults(roomSurveyId: string): Promise<SurveyResultRow[]>
+
+  // ---------- 만족도 조사 링크·문자 ----------
+  /** 강사: 링크로 응답 받기. days 동안 열고(서버가 최대 14일·파기 시각 전까지로 줄임), 0 이면 닫는다 */
+  setSurveyLink(roomSurveyId: string, days: number): Promise<RoomSurvey>
+  /** 링크(/s/:token)로 설문 조회. 링크를 연 적 없으면 null */
+  lookupSurveyLink(token: string): Promise<SurveyLinkLookup | null>
+  submitSurveyLink(token: string, answers: Record<string, SurveyAnswer>): Promise<SurveyResponse>
+  /** 문자 자동 발송이 설정돼 있는지 */
+  smsStatus(): Promise<SmsStatus>
+  sendSurveySms(input: SmsSendInput): Promise<SmsSendResult>
 
   // ---------- 핑 세트 ----------
   listPingSets(): Promise<PingSet[]>

@@ -11,6 +11,7 @@ import { parsePingSetFile } from '@/lib/export/pingset'
 import { listTemplateGroups, MY_TEMPLATES } from '@/lib/templates'
 import { HostShell } from '@/components/layout/HostShell'
 import { RoomHeader } from '@/components/host/RoomHeader'
+import { SatisfactionCard } from '@/components/host/SatisfactionCard'
 import { ExportCard, PanelCard, RegistrationCard, SurveysCard } from '@/components/host/RoomPanel'
 import { Button, IconButton } from '@/components/ui/Button'
 import { BallLoader, EmptyState, useToast } from '@/components/ui/Feedback'
@@ -74,6 +75,9 @@ export default function Manage() {
             <SurveyTemplatesCard from={here} />
           </div>
           <div className="space-y-5">
+            <div id="satisfaction" className="scroll-mt-24">
+              <SatisfactionCard room={room} surveys={surveys} />
+            </div>
             <div id="templates" className="scroll-mt-24">
               <PingTemplatesCard room={room} nodes={nodes} from={here} />
             </div>
@@ -232,7 +236,12 @@ function SurveyTemplatesCard({ from }: { from: string }) {
       {list === null ? (
         <BallLoader className="py-4" />
       ) : list.length === 0 ? (
-        <p className="text-[13px] text-fg-3">만족도 조사, 사전 수준 진단처럼 자주 쓰는 설문을 만들어 두세요.</p>
+        <p className="text-[13px] text-fg-3">
+          만족도 조사, 사전 수준 진단처럼 자주 쓰는 설문을 만들어 두세요.{' '}
+          <Link to={`/host/templates/new?preset=satisfaction&from=${encodeURIComponent(from)}`} className="underline decoration-line-strong underline-offset-4 hover:text-fg">
+            기본 만족도 조사지로 시작하기
+          </Link>
+        </p>
       ) : (
         <ul className="divide-y divide-line rounded-xl ring-1 ring-line">
           {list.map((t) => (

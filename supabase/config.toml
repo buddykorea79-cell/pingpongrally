@@ -3,3 +3,7 @@ project_id = "pingpongrally"
 
 [functions.purge]
 verify_jwt = false
+
+# 문자 발송은 로그인한 강사만(JWT 확인)
+[functions.send-survey-sms]
+verify_jwt = true

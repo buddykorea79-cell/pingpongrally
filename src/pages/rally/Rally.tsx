@@ -170,6 +170,9 @@ export default function Rally() {
   const pendingSurvey = openSurveys.find((s) => answered[s.id] === false)
 
   const phase = roomPhase(room, now)
+  // 강의가 끝난 뒤에는 링크가 열린 설문(만족도 조사)만 링크 화면에서 답한다.
+  const surveyHref = (s: RoomSurvey) =>
+    phase !== 'live' && s.link_token ? `/s/${s.link_token}` : `/r/${room?.id}/survey/${s.id}`
   const canWrite = phase === 'live' && (!!me || isHost)
   const viewer: Viewer = { userId: session?.userId ?? '', isHost }
 
@@ -313,14 +316,14 @@ export default function Rally() {
             </div>
           </div>
           {openSurveys.length > 0 && (
-            <IconButton label="설문" badge={pendingSurvey ? 1 : undefined} onClick={() => nav(`/r/${room.id}/survey/${(pendingSurvey ?? openSurveys[0]).id}`)}>
+            <IconButton label="설문" badge={pendingSurvey ? 1 : undefined} onClick={() => nav(surveyHref(pendingSurvey ?? openSurveys[0]))}>
               <ClipboardList />
             </IconButton>
           )}
           <Menu
             items={[
               { label: '내 정보', icon: <UserRound />, onSelect: () => nav(`/r/${room.id}/me`), hint: me?.nickname },
-              ...openSurveys.map((s) => ({ label: s.title, icon: <ClipboardList />, onSelect: () => nav(`/r/${room.id}/survey/${s.id}`), hint: answered[s.id] ? '응답함' : '' })),
+              ...openSurveys.map((s) => ({ label: s.title, icon: <ClipboardList />, onSelect: () => nav(surveyHref(s)), hint: answered[s.id] ? '응답함' : '' })),
               'divider' as const,
               { label: '화면 테마 바꾸기', icon: <Moon />, onSelect: toggleTheme },
               { label: '처음 화면으로', icon: <Home />, onSelect: () => nav('/') },
@@ -413,7 +416,7 @@ export default function Rally() {
 
           {pendingSurvey && (
             <Link
-              to={`/r/${room.id}/survey/${pendingSurvey.id}`}
+              to={surveyHref(pendingSurvey)}
               className="flex animate-pop-in items-center gap-3 rounded-xl bg-surface p-3.5 ring-1 ring-line transition hover:ring-line-strong"
             >
               <span className="flex size-9 shrink-0 items-center justify-center rounded-full text-pong-500 ring-1 ring-pong-200 dark:ring-pong-900">

@@ -11,6 +11,7 @@ const Register = lazy(() => import('@/pages/rally/Register'))
 const PrizeEnter = lazy(() => import('@/pages/rally/PrizeEnter'))
 const Rally = lazy(() => import('@/pages/rally/Rally'))
 const SurveyRespond = lazy(() => import('@/pages/rally/SurveyRespond'))
+const SurveyLink = lazy(() => import('@/pages/rally/SurveyLink'))
 const Me = lazy(() => import('@/pages/rally/Me'))
 const Privacy = lazy(() => import('@/pages/Privacy'))
 const Terms = lazy(() => import('@/pages/Terms'))
@@ -51,6 +52,7 @@ export default function App() {
               <Route path="/p/:token" element={<PrizeEnter />} />
               <Route path="/r/:roomId" element={<Rally />} />
               <Route path="/r/:roomId/survey/:surveyId" element={<SurveyRespond />} />
+              <Route path="/s/:token" element={<SurveyLink />} />
               <Route path="/r/:roomId/me" element={<Me />} />
               <Route path="/tour" element={<Tour />} />
               <Route path="/privacy" element={<Privacy />} />
