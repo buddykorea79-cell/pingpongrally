@@ -91,15 +91,10 @@ export default function Manage() {
 /** 경품 추첨 사용 여부. 켜면 [경품 추첨] 탭이 생기고, 그 탭은 새 창에서 열린다. */
 function PrizeCard({ room, onChange }: { room: Room; onChange: (r: Room) => void }) {
   const toast = useToast()
-  const confirm = useConfirm()
   const [busy, setBusy] = useState(false)
   const href = `/host/rooms/${room.id}/prize`
 
   async function toggle(on: boolean) {
-    if (!on && room.prize_entry === 'open') {
-      const ok = await confirm({ title: '경품 추첨을 끌까요?', description: '받고 있던 응모가 마감되고 [경품 추첨] 탭이 사라져요. 응모자 명단과 추첨 기록은 남아 있어 다시 켜면 그대로 보여요.', confirmText: '끄기' })
-      if (!ok) return
-    }
     setBusy(true)
     try {
       onChange(await backend.updateRoom(room.id, { prize_enabled: on }))
@@ -119,7 +114,7 @@ function PrizeCard({ room, onChange }: { room: Room; onChange: (r: Room) => void
         disabled={busy}
         onChange={(v) => void toggle(v)}
         label="경품 추첨 사용"
-        description="켜면 [설문 결과] 옆에 [경품 추첨] 탭이 생겨요. 응모 QR을 띄워 명단을 받고, 그 명단으로 추첨해요."
+        description="켜면 [설문 결과] 옆에 [경품 추첨] 탭이 생겨요. 이 강의에 참석자 등록한 사람을 대상으로 추첨해요."
       />
       {room.prize_enabled && (
         <a

@@ -1,5 +1,6 @@
 // 엑셀 내보내기(출석부·설문 결과). ExcelJS 는 무거우므로 필요할 때만 불러온다.
-import type { PrizeDraw, PrizeEntry, Room, RoomSurvey, SurveyResultRow } from '../types'
+import type { PrizeDraw, Room, RoomSurvey, SurveyResultRow } from '../types'
+import type { DrawEntry } from '../prize'
 import type { AttendanceRow } from '../attendance'
 import { STATUS_LABEL } from '../attendance'
 import { answerText } from '@/components/survey/SurveyForm'
@@ -185,41 +186,8 @@ const phoneCell = (digits: string, full: boolean) => {
   return full ? f : f.replace(/-(\d{3,4})-/, (_, m: string) => `-${'*'.repeat(m.length)}-`)
 }
 
-/** 응모자 명단 */
-export async function downloadPrizeEntries(room: Room, entries: PrizeEntry[], opts: { collectOrg: boolean; fullPhone: boolean; wonIds: Set<string> }) {
-  const wb = await newBook()
-  const ws = wb.addWorksheet('응모자 명단')
-  ws.columns = [
-    { header: '응모번호', key: 'no', width: 10 },
-    ...(opts.collectOrg ? [{ header: '소속 기관', key: 'org', width: 22 }] : []),
-    { header: '부서', key: 'dept', width: 20 },
-    { header: '성명', key: 'name', width: 12 },
-    { header: '휴대폰', key: 'phone', width: 16 },
-    { header: '추첨번호(뒷 4자리)', key: 'last4', width: 18 },
-    { header: '당첨', key: 'won', width: 8 },
-    { header: '응모 시각', key: 'at', width: 22 },
-    { header: '개인정보 동의', key: 'consent', width: 22 },
-  ]
-  styleHeader(ws)
-  entries.forEach((e, i) => {
-    ws.addRow({
-      no: i + 1,
-      org: e.org,
-      dept: e.dept,
-      name: e.name,
-      phone: phoneCell(e.phone, opts.fullPhone),
-      last4: e.phone.slice(-4),
-      won: opts.wonIds.has(e.id) ? '당첨' : '',
-      at: formatDateTime(e.created_at, { withYear: true }),
-      consent: `동의 ${formatDateTime(e.consent_at, { withYear: true })}`,
-    })
-  })
-  privacySheet(wb, room, '응모자의')
-  await save(wb, `경품응모자_${safeFileName(room.title)}_${todayStamp()}_개인정보 포함.xlsx`)
-}
-
 /** 당첨자 명단(모든 차수) */
-export async function downloadPrizeWinners(room: Room, draws: PrizeDraw[], entries: PrizeEntry[], opts: { fullPhone: boolean }) {
+export async function downloadPrizeWinners(room: Room, draws: PrizeDraw[], entries: DrawEntry[], opts: { fullPhone: boolean }) {
   const byId = new Map(entries.map((e) => [e.id, e]))
   const wb = await newBook()
   const ws = wb.addWorksheet('당첨자')
@@ -246,8 +214,8 @@ export async function downloadPrizeWinners(room: Room, draws: PrizeDraw[], entri
         status: w.status === 'cancelled' ? '불참·취소' : w.replacement_for ? `재추첨(${w.replacement_for}번 대신)` : '당첨',
         org: e?.org ?? '',
         dept: e?.dept ?? '',
-        name: e?.name ?? `${w.name_masked} (응모 취소됨)`,
-        phone: e ? phoneCell(e.phone, opts.fullPhone) : '',
+        name: e?.name ?? `${w.name_masked} (등록 삭제됨)`,
+        phone: e?.phone ? phoneCell(e.phone, opts.fullPhone) : '',
         last4: w.last4,
         at: formatDateTime(d.drawn_at, { withYear: true }),
       })
