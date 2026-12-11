@@ -1,12 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router'
-import { QRCodeSVG } from 'qrcode.react'
-import { Check, Copy, Download, Eye, EyeOff, Gift, Hand, Play, QrCode, RefreshCw, RotateCcw, Search, Trash2, Trophy, Users, Zap } from 'lucide-react'
+import { Download, Eye, EyeOff, Gift, Hand, Play, RefreshCw, RotateCcw, Search, Trash2, Trophy, UserCheck, Users, Zap } from 'lucide-react'
 import { backend } from '@/lib/backend'
-import type { DrawMethod, DrawProgress, PrizeDraw, PrizeEntry, Room } from '@/lib/types'
+import type { DrawMethod, DrawProgress, PrizeDraw, Room } from '@/lib/types'
 import { useDocumentTitle, useNow } from '@/lib/hooks'
 import { errorMessage } from '@/lib/errors'
-import { eligiblePool, LOTTO_MAX, METHODS, pickWinners, recommendMethod, toPerson, toWinner } from '@/lib/prize'
+import { eligiblePool, LOTTO_MAX, METHODS, participantsToEntries, pickWinners, recommendMethod, toPerson, toWinner, type DrawEntry } from '@/lib/prize'
 import { cn, formatClock, formatPhoneDigits } from '@/lib/utils'
 import { HostShell } from '@/components/layout/HostShell'
 import { RoomHeader } from '@/components/host/RoomHeader'
@@ -36,11 +35,8 @@ const loadSettings = (): Settings => {
   }
 }
 
-export function prizeUrl(token: string) {
-  return `${location.origin}/p/${token}`
-}
-
 const maskDigits = (d: string) => formatPhoneDigits(d).replace(/-(\d{3,4})-/, (_, m: string) => `-${'*'.repeat(m.length)}-`)
+const phoneText = (d: string, full: boolean) => (d ? (full ? formatPhoneDigits(d) : maskDigits(d)) : '—')
 
 export default function Prize() {
   const { id } = useParams()
@@ -48,7 +44,7 @@ export default function Prize() {
   const confirm = useConfirm()
   const now = useNow(60_000)
   const [room, setRoom] = useState<Room | null | undefined>(undefined)
-  const [entries, setEntries] = useState<PrizeEntry[]>([])
+  const [entries, setEntries] = useState<DrawEntry[]>([])
   const [draws, setDraws] = useState<PrizeDraw[]>([])
   const [tab, setTab] = useState<Tab>('entries')
   const [settings, setSettingsState] = useState<Settings>(loadSettings)
@@ -70,8 +66,9 @@ export default function Prize() {
       const r = await backend.getRoom(id)
       setRoom(r)
       if (!r) return
-      const [e, d] = await Promise.all([backend.listPrizeEntries(id), backend.listPrizeDraws(id)])
-      setEntries(e)
+      // 추첨 대상 = 이 강의에 참석자 등록한 사람
+      const [ps, d] = await Promise.all([backend.listParticipants(id), backend.listPrizeDraws(id)])
+      setEntries(participantsToEntries(ps))
       setDraws(d)
     } catch (e) {
       toast.show(errorMessage(e), 'danger')
@@ -94,24 +91,6 @@ export default function Prize() {
   if (!room) return <HostShell><EmptyState title="강의를 찾을 수 없어요" /></HostShell>
   const r = room
 
-  async function exportEntries() {
-    const ok = await confirm({
-      title: '개인정보가 담긴 파일을 내려받아요',
-      description: '응모자 명단에는 성명·소속·휴대폰 번호가 들어 있어요.',
-      body: (
-        <ul className="space-y-1.5 rounded-2xl bg-warning-soft p-4 text-[13px] leading-relaxed text-fg-2 ring-1 ring-inset ring-warning/30">
-          <li>· 경품 추첨·전달 목적 외에는 쓰지 말고, 끝나면 지워 주세요.</li>
-          <li>· 메일·메신저로 보낼 때는 암호를 걸고, 공용 폴더에 두지 마세요.</li>
-          <li>· 휴대폰 번호는 {showPhone ? <b>전체가 표시돼요</b> : '가운데가 가려진 채로 저장돼요'}.</li>
-        </ul>
-      ),
-      confirmText: '확인하고 내려받기',
-    })
-    if (!ok) return
-    const { downloadPrizeEntries } = await import('@/lib/export/excel')
-    await downloadPrizeEntries(r, entries, { collectOrg: r.prize_collect_org || entries.some((e) => e.org), fullPhone: showPhone, wonIds })
-  }
-
   async function exportWinners() {
     const ok = await confirm({
       title: '당첨자 명단을 내려받아요',
@@ -133,13 +112,13 @@ export default function Prize() {
     if (!w) return
     const ok = await confirm({
       title: `${d.label} ${order}번 당첨자를 취소하고 다시 뽑을까요?`,
-      description: `${w.name_masked}(${w.last4}) 님은 ‘불참·취소’로 기록되고, 이 차수 당첨자${d.exclude_prev ? '와 다른 차수 당첨자' : ''}를 뺀 응모자 중에서 1명을 새로 뽑아요.`,
+      description: `${w.name_masked}(${w.last4}) 님은 ‘불참·취소’로 기록되고, 이 차수 당첨자${d.exclude_prev ? '와 다른 차수 당첨자' : ''}를 뺀 등록 참석자 중에서 1명을 새로 뽑아요.`,
       confirmText: '취소하고 재추첨',
     })
     if (!ok) return
     try {
       const pool = eligiblePool(people, draws, d.exclude_prev, d.id)
-      if (!pool.length) throw new Error('다시 뽑을 수 있는 응모자가 없어요.')
+      if (!pool.length) throw new Error('다시 뽑을 수 있는 참석자가 없어요.')
       const [pick] = pickWinners(pool, 1)
       const nextOrder = Math.max(...d.winners.map((x) => x.order)) + 1
       const winners = [...d.winners.map((x) => (x.order === order ? { ...x, status: 'cancelled' as const } : x)), toWinner(pick, nextOrder, order)]
@@ -164,7 +143,7 @@ export default function Prize() {
   function poolFor(d: PrizeDraw) {
     const before = draws.filter((x) => x.id !== d.id && x.drawn_at < d.drawn_at)
     const base = eligiblePool(people, before, d.exclude_prev)
-    // 응모를 취소한 당첨자도 연출에는 보이게
+    // 등록을 지운 당첨자도 연출에는 보이게
     const ids = new Set(base.map((p) => p.id))
     const missing = d.winners.filter((w) => !ids.has(w.entry_id)).map((w) => ({ id: w.entry_id, nameMasked: w.name_masked, last4: w.last4 }))
     return [...base, ...missing]
@@ -183,9 +162,6 @@ export default function Prize() {
             <Button variant="secondary" size="sm" icon={showPhone ? <EyeOff className="size-4" /> : <Eye className="size-4" />} onClick={() => setShowPhone((v) => !v)}>
               {showPhone ? '번호 가리기' : '번호 전체 보기'}
             </Button>
-            <Button variant="secondary" size="sm" icon={<Download className="size-4" />} onClick={() => void exportEntries()} disabled={!entries.length}>
-              응모자 엑셀
-            </Button>
             <Button size="sm" icon={<Download className="size-4" />} onClick={() => void exportWinners()} disabled={!draws.length}>
               당첨자 엑셀
             </Button>
@@ -195,11 +171,11 @@ export default function Prize() {
       <div className="mx-auto max-w-[1600px] space-y-6 px-4 py-6 sm:px-6">
         {!r.prize_enabled && (
           <Callout tone="warning" title="경품 추첨이 꺼져 있어요">
-            [관리] 탭의 [경품 추첨]에서 ‘경품 추첨 사용’을 켜야 응모를 받을 수 있어요. 지금까지의 명단과 결과는 그대로 볼 수 있어요.
+            [관리] 탭의 [경품 추첨]에서 ‘경품 추첨 사용’을 켜야 [경품 추첨] 탭이 보여요. 지금까지의 결과는 그대로 볼 수 있어요.
           </Callout>
         )}
         <div className="grid gap-3 sm:grid-cols-3">
-          <Stat label="응모자" value={entries.length} tone="ping" sub={r.prize_entry === 'open' ? '응모 받는 중' : r.prize_entry === 'closed' ? '응모 마감' : '아직 응모를 받지 않아요'} />
+          <Stat label="등록 참석자" value={entries.length} tone="ping" sub={r.registration === 'open' ? '등록 받는 중' : r.registration === 'closed' ? '등록 마감' : '참석자 등록이 꺼져 있어요'} />
           <Stat label="추첨 차수" value={draws.length} tone="pong" sub={draws.length ? `마지막 ${draws[draws.length - 1].label}` : '아직 없음'} />
           <Stat label="당첨자" value={totalWon} tone="reply" sub={`남은 추첨 대상 ${Math.max(0, entries.length - totalWon)}명`} />
         </div>
@@ -208,13 +184,13 @@ export default function Prize() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'entries', label: `1. 응모 받기 · 명단 ${entries.length}`, icon: <Users /> },
+            { value: 'entries', label: `1. 추첨 대상 · 참석자 ${entries.length}`, icon: <Users /> },
             { value: 'draw', label: '2. 추첨하기', icon: <Gift /> },
             { value: 'results', label: `3. 결과 ${draws.length}`, icon: <Trophy /> },
           ]}
         />
 
-        {tab === 'entries' && <EntriesTab room={r} entries={entries} wonIds={wonIds} showPhone={showPhone} onRoom={setRoom} onReload={load} />}
+        {tab === 'entries' && <EntriesTab room={r} entries={entries} wonIds={wonIds} showPhone={showPhone} />}
         {tab === 'draw' && (
           <DrawTab
             room={r}
@@ -272,77 +248,33 @@ export default function Prize() {
 }
 
 // ---------------------------------------------------------------------------
-// 1. 응모 받기 · 명단
+// 1. 추첨 대상 · 등록 참석자
 // ---------------------------------------------------------------------------
-function EntriesTab({
-  room,
-  entries,
-  wonIds,
-  showPhone,
-  onRoom,
-  onReload,
-}: {
-  room: Room
-  entries: PrizeEntry[]
-  wonIds: Set<string>
-  showPhone: boolean
-  onRoom: (r: Room) => void
-  onReload: () => Promise<void>
-}) {
-  const toast = useToast()
-  const confirm = useConfirm()
+function EntriesTab({ room, entries, wonIds, showPhone }: { room: Room; entries: DrawEntry[]; wonIds: Set<string>; showPhone: boolean }) {
   const [q, setQ] = useState('')
-  const [controller, setController] = useState(room.controller_name)
-  const [contact, setContact] = useState(room.contact)
-  const [copied, setCopied] = useState(false)
-  const [bigQr, setBigQr] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const url = prizeUrl(room.prize_token)
-  const closed = room.status === 'closed'
-  const showOrg = room.prize_collect_org || entries.some((e) => e.org)
+  const showOrg = entries.some((e) => e.org)
+  const hasPhone = entries.some((e) => e.phone)
 
   const visible = useMemo(() => {
     const t = q.trim()
     if (!t) return entries
-    return entries.filter((e) => [e.org, e.dept, e.name, e.phone.slice(-4)].some((x) => x.includes(t)))
+    return entries.filter((e) => [e.org, e.dept, e.name, e.last4].some((x) => x.includes(t)))
   }, [entries, q])
 
-  async function patch(p: Parameters<typeof backend.updateRoom>[1], msg?: string) {
-    setBusy(true)
-    try {
-      onRoom(await backend.updateRoom(room.id, p))
-      if (msg) toast.show(msg)
-    } catch (e) {
-      toast.show(errorMessage(e), 'danger')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function removeEntry(e: PrizeEntry) {
-    if (!(await confirm({ title: `${e.name} 님의 응모를 지울까요?`, description: '추첨 대상에서 빠지고 되돌릴 수 없어요. 이미 당첨된 기록은 결과에 남아요.', confirmText: '지우기', tone: 'danger' }))) return
-    try {
-      await backend.deletePrizeEntry(e.id)
-      await onReload()
-    } catch (err) {
-      toast.show(errorMessage(err), 'danger')
-    }
-  }
-
-  const status =
-    room.prize_entry === 'open' ? (
-      <Badge tone="success" size="sm">받는 중</Badge>
-    ) : room.prize_entry === 'closed' ? (
-      <Badge size="sm">마감</Badge>
+  const regStatus =
+    room.registration === 'open' ? (
+      <Badge tone="success" size="sm">등록 받는 중</Badge>
+    ) : room.registration === 'closed' ? (
+      <Badge size="sm">등록 마감</Badge>
     ) : (
-      <Badge tone="outline" size="sm">준비</Badge>
+      <Badge tone="outline" size="sm">등록 꺼짐</Badge>
     )
 
   return (
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
       <section className="overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
         <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-4">
-          <h2 className="text-[15px] font-medium">응모자 명단</h2>
+          <h2 className="text-[15px] font-medium">등록 참석자</h2>
           <span className="tabular text-sm text-fg-3">{entries.length}명</span>
           <label className="ml-auto flex h-8 items-center gap-2 rounded-lg px-3 ring-1 ring-inset ring-line focus-within:ring-fg/60">
             <Search className="size-3.5 stroke-[1.5] text-fg-3" />
@@ -352,41 +284,35 @@ function EntriesTab({
         {visible.length === 0 ? (
           <EmptyState
             icon={<Users />}
-            title={entries.length ? '조건에 맞는 응모자가 없어요' : '아직 응모자가 없어요'}
-            description={entries.length ? undefined : '오른쪽에서 응모를 열고 QR이나 링크를 보여 주면 여기에 명단이 쌓여요.'}
+            title={entries.length ? '조건에 맞는 참석자가 없어요' : '아직 등록한 참석자가 없어요'}
+            description={entries.length ? undefined : '진행 화면에서 [참석자 등록]을 누르면 교육생 화면에 등록 창이 떠요. 등록한 사람이 바로 여기 추첨 대상으로 들어와요.'}
           />
         ) : (
           <div className="max-h-[70dvh] overflow-auto">
-            <table className="w-full min-w-[720px] text-left text-sm">
+            <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="sticky top-0 z-10 border-b border-line bg-surface text-xs text-fg-3">
                 <tr>
                   <th className="px-5 py-3">번호</th>
                   {showOrg && <th className="px-3 py-3">소속 기관</th>}
                   <th className="px-3 py-3">부서</th>
                   <th className="px-3 py-3">성명</th>
-                  <th className="px-3 py-3">휴대폰</th>
+                  {hasPhone && <th className="px-3 py-3">휴대폰</th>}
                   <th className="px-3 py-3">추첨번호</th>
-                  <th className="px-3 py-3 text-right">응모</th>
-                  <th className="w-12 px-3 py-3" />
+                  <th className="px-3 py-3 text-right">등록</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {visible.map((e) => (
-                  <tr key={e.id} className="group transition hover:bg-surface-2">
+                  <tr key={e.id} className="transition hover:bg-surface-2">
                     <td className="tabular px-5 py-3 text-fg-3">{entries.indexOf(e) + 1}</td>
                     {showOrg && <td className="px-3 py-3">{e.org || <span className="text-fg-3">—</span>}</td>}
                     <td className="px-3 py-3">{e.dept}</td>
                     <td className="px-3 py-3 text-fg">
                       {e.name} {wonIds.has(e.id) && <Badge tone="ping" size="sm" className="ml-1">당첨</Badge>}
                     </td>
-                    <td className="tabular px-3 py-3 text-fg-2">{showPhone ? formatPhoneDigits(e.phone) : maskDigits(e.phone)}</td>
-                    <td className="px-3 py-3 font-mono text-fg">{e.phone.slice(-4)}</td>
+                    {hasPhone && <td className="tabular px-3 py-3 text-fg-2">{phoneText(e.phone, showPhone)}</td>}
+                    <td className="px-3 py-3 font-mono text-fg">{e.last4}</td>
                     <td className="tabular px-3 py-3 text-right text-xs text-fg-3">{formatClock(e.created_at)}</td>
-                    <td className="px-3 py-3 text-right">
-                      <button onClick={() => void removeEntry(e)} aria-label="응모 지우기" className="rounded-md p-1.5 text-fg-3 opacity-0 transition hover:bg-surface-3 hover:text-danger group-hover:opacity-100 focus:opacity-100">
-                        <Trash2 className="size-4 stroke-[1.5]" />
-                      </button>
-                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -397,106 +323,22 @@ function EntriesTab({
 
       <aside className="space-y-4">
         <section className="rounded-2xl bg-surface p-5 ring-1 ring-line">
-          <div className="mb-4 flex items-center justify-between gap-2">
+          <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-[14px] font-medium">
-              <Gift className="size-4 stroke-[1.5] text-fg-3" /> 경품 응모 받기
+              <UserCheck className="size-4 stroke-[1.5] text-fg-3" /> 추첨 대상
             </h3>
-            {status}
+            {regStatus}
           </div>
-
-          <Switch
-            size="sm"
-            checked={room.prize_collect_org}
-            onChange={(v) => void patch({ prize_collect_org: v }, v ? '소속 기관도 받아요.' : '소속 기관은 받지 않아요.')}
-            disabled={busy}
-            label="소속 기관 받기"
-            description="끄면 응모 폼에 부서·성명·휴대폰만 나와요."
-          />
-
-          {!room.prize_enabled ? (
-            <p className="mt-5 border-t border-line pt-5 text-[13px] text-fg-3">[관리]에서 경품 추첨을 켜면 응모를 열 수 있어요.</p>
-          ) : room.prize_entry === 'off' ? (
-            <div className="mt-5 space-y-4 border-t border-line pt-5">
-              <p className="text-[13px] leading-relaxed text-fg-2">응모 폼을 열면 QR·링크가 생겨요. 응모자는 {room.prize_collect_org ? '소속 기관, ' : ''}부서, 성명, 휴대폰 번호(숫자만)를 쓰고 개인정보 수집·이용에 동의해요.</p>
-              <Field label="개인정보처리자" htmlFor="pz-ctl" hint="동의 문안에 들어가요. 강사명이나 주관 기관명">
-                <Input id="pz-ctl" value={controller} onChange={(e) => setController(e.target.value)} maxLength={80} placeholder="예: 핑퐁교육원" />
-              </Field>
-              <Field label="문의처" htmlFor="pz-contact" optional>
-                <Input id="pz-contact" value={contact} onChange={(e) => setContact(e.target.value)} maxLength={120} placeholder="예: 교육운영팀 02-000-0000" />
-              </Field>
-              {closed ? (
-                <p className="text-[13px] text-fg-3">종료된 강의예요.</p>
-              ) : (
-                <Button
-                  block
-                  loading={busy}
-                  disabled={!controller.trim()}
-                  icon={<Gift className="size-4 stroke-[1.6]" />}
-                  onClick={() => void patch({ controller_name: controller.trim(), contact: contact.trim(), prize_entry: 'open' }, '경품 응모를 받기 시작했어요.')}
-                >
-                  응모 열기
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="mt-5 space-y-3 border-t border-line pt-5">
-              <div className="flex items-start gap-4">
-                <button onClick={() => setBigQr(true)} className="shrink-0 rounded-xl bg-white p-2 ring-1 ring-line transition hover:scale-[1.02]" aria-label="QR 크게 보기">
-                  <QRCodeSVG value={url} size={96} level="M" marginSize={0} />
-                </button>
-                <div className="min-w-0 space-y-2">
-                  <p className="text-[13px] leading-relaxed text-fg-2">휴대폰 카메라로 QR을 찍거나 링크를 열면 응모 폼이 나와요.</p>
-                  <Button size="sm" variant="secondary" icon={<QrCode className="size-4" />} onClick={() => setBigQr(true)}>
-                    QR 크게 띄우기
-                  </Button>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 rounded-lg bg-surface-2 py-1.5 pl-3 pr-1.5 ring-1 ring-inset ring-line">
-                <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-fg-2">{url.replace(/^https?:\/\//, '')}</span>
-                <button
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(url)
-                    setCopied(true)
-                    setTimeout(() => setCopied(false), 1500)
-                  }}
-                  className="flex h-7 items-center gap-1 rounded-md px-2 text-xs text-fg-2 hover:bg-surface hover:text-fg"
-                >
-                  {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5 stroke-[1.5]" />}
-                  {copied ? '복사됨' : '복사'}
-                </button>
-              </div>
-              {room.prize_entry === 'open' ? (
-                <Button block size="sm" variant="secondary" loading={busy} onClick={() => void patch({ prize_entry: 'closed' }, '응모를 마감했어요.')}>
-                  응모 마감
-                </Button>
-              ) : !closed ? (
-                <Button block size="sm" loading={busy} onClick={() => void patch({ prize_entry: 'open' }, '응모를 다시 받아요.')}>
-                  응모 다시 열기
-                </Button>
-              ) : null}
-              <p className="text-xs leading-relaxed text-fg-3">개인정보처리자: {room.controller_name || '—'} · 응모 정보는 참석자 등록과 같은 일정(강의 종료 7일 뒤)에 자동 파기돼요.</p>
-            </div>
-          )}
+          <p className="text-[13px] leading-relaxed text-fg-2">
+            이 강의에 <b className="text-fg">참석자 등록</b>을 한 사람이 모두 추첨 대상이에요. 따로 응모 링크나 명단 파일을 받지 않아요.
+          </p>
+          <ul className="mt-3 space-y-1.5 text-[13px] leading-relaxed text-fg-3">
+            <li>· 진행 화면에서 [참석자 등록 받기]를 켜고 [참석자 등록]을 누르면 교육생 화면에 등록 창이 떠요.</li>
+            <li>· 추첨번호는 휴대폰 번호 뒷 4자리예요. 휴대폰을 받지 않은 강의는 등록 순번이에요.</li>
+            <li>· 늦게 등록한 사람도 [새로고침]하면 바로 대상에 들어가요.</li>
+          </ul>
         </section>
       </aside>
-
-      {bigQr && (
-        <div className="dark fixed inset-0 z-50 flex animate-fade-in cursor-pointer items-center justify-center bg-[#07080c]/95 text-white backdrop-blur-md" onClick={() => setBigQr(false)}>
-          <div className="flex flex-col items-center gap-10 px-6 lg:flex-row lg:gap-20">
-            <div className="rounded-[40px] bg-white p-8 shadow-pop">
-              <QRCodeSVG value={url} size={Math.min(window.innerHeight * 0.55, 520)} level="M" marginSize={0} />
-            </div>
-            <div>
-              <p className="flex items-center gap-3 text-2xl font-semibold text-ping-400">
-                <Gift className="size-7" /> 경품 응모
-              </p>
-              <p className="mt-4 max-w-xl text-[56px] font-extrabold leading-[1.15] tracking-[-0.04em]">{room.title}</p>
-              <p className="mt-6 text-2xl text-white/60">휴대폰 카메라로 QR을 비추고 응모해 주세요.</p>
-              <p className="tabular mt-3 text-xl text-white/45">지금 {entries.length}명 응모</p>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
@@ -544,14 +386,14 @@ function DrawTab({
   if (!people.length)
     return (
       <section className="rounded-2xl bg-surface ring-1 ring-line">
-        <EmptyState icon={<Users />} title="아직 응모자가 없어요" description="[1. 응모 받기 · 명단]에서 응모를 열고 QR을 띄워 주세요." />
+        <EmptyState icon={<Users />} title="아직 등록한 참석자가 없어요" description="진행 화면에서 [참석자 등록]을 누르면 교육생이 등록하고, 등록한 사람이 바로 추첨 대상이 돼요." />
       </section>
     )
 
   async function start() {
     if (!Number.isInteger(roundNo) || roundNo < 1) return toast.show('차수는 1 이상의 숫자로 입력해 주세요.', 'danger')
     if (dupRound) return toast.show(`${roundNo}차는 이미 추첨했어요. 다른 차수 번호를 넣거나 결과에서 해당 차수를 지워 주세요.`, 'danger')
-    if (!countValid) return toast.show(pool.length ? `당첨 인원은 1~${pool.length}명 사이로 입력해 주세요.` : '추첨할 수 있는 응모자가 남아 있지 않아요.', 'danger')
+    if (!countValid) return toast.show(pool.length ? `당첨 인원은 1~${pool.length}명 사이로 입력해 주세요.` : '추첨할 수 있는 참석자가 남아 있지 않아요.', 'danger')
     setBusy(true)
     try {
       // 버튼을 누르는 순간 당첨자를 crypto 난수로 확정하고 저장한 뒤 연출한다
@@ -710,7 +552,7 @@ function ResultsTab({
   onGoDraw,
 }: {
   draws: PrizeDraw[]
-  entries: PrizeEntry[]
+  entries: DrawEntry[]
   showPhone: boolean
   onReplay: (d: PrizeDraw) => void
   onRedraw: (d: PrizeDraw, order: number) => void
@@ -780,8 +622,8 @@ function ResultsTab({
                       <tr key={`${w.entry_id}-${w.order}`} className={cn('transition hover:bg-surface-2', cancelled && 'text-fg-3')}>
                         <td className="tabular px-5 py-2.5">{w.order}</td>
                         <td className={cn('px-3 py-2.5', !cancelled && 'text-fg', cancelled && 'line-through')}>{e?.name ?? w.name_masked}</td>
-                        <td className="px-3 py-2.5 text-fg-2">{e ? [e.org, e.dept].filter(Boolean).join(' · ') : <span className="text-fg-3">응모 취소됨</span>}</td>
-                        <td className="tabular px-3 py-2.5 text-fg-2">{e ? (showPhone ? formatPhoneDigits(e.phone) : maskDigits(e.phone)) : '—'}</td>
+                        <td className="px-3 py-2.5 text-fg-2">{e ? [e.org, e.dept].filter(Boolean).join(' · ') : <span className="text-fg-3">등록 삭제됨</span>}</td>
+                        <td className="tabular px-3 py-2.5 text-fg-2">{e ? phoneText(e.phone, showPhone) : '—'}</td>
                         <td className="px-3 py-2.5 font-mono">{w.last4}</td>
                         <td className="px-3 py-2.5">
                           {cancelled ? <Badge size="sm">불참·취소</Badge> : w.replacement_for ? <Badge tone="pong" size="sm">재추첨 ({w.replacement_for}번 대신)</Badge> : <Badge tone="reply" size="sm">당첨</Badge>}

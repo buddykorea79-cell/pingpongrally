@@ -1,6 +1,6 @@
 // 경품 추첨 공통 로직: 난수·가리기·대상자 계산. 당첨자는 추첨 버튼을 누르는 순간 crypto 난수로 확정되고,
 // 연출은 그 결과를 보여 주기만 한다.
-import type { DrawMethod, PrizeDraw, PrizeEntry, PrizeWinner } from './types'
+import type { DrawMethod, Participant, PrizeDraw, PrizeWinner } from './types'
 
 /** 0 이상 max 미만의 편향 없는 정수 (crypto 난수) */
 export function secureRandomInt(max: number): number {
@@ -62,7 +62,39 @@ export interface DrawWinner {
   last4: string
 }
 
-export const toPerson = (e: PrizeEntry): DrawPerson => ({ id: e.id, nameMasked: maskName(e.name), last4: phoneLast4(e.phone) })
+/**
+ * 추첨 대상자 = 이 강의에 참석자 등록한 사람. 따로 응모를 받지 않는다.
+ * 휴대폰 번호(숫자만)가 있으면 뒷 4자리가 추첨번호, 없으면 등록 순번(0001…)을 추첨번호로 쓴다.
+ */
+export interface DrawEntry {
+  id: string
+  org: string
+  dept: string
+  name: string
+  /** 숫자만. 휴대폰을 받지 않은 강의면 빈 문자열 */
+  phone: string
+  last4: string
+  created_at: string
+}
+
+export function participantsToEntries(ps: readonly Participant[]): DrawEntry[] {
+  return [...ps]
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .map((p, i) => {
+      const phone = String(p.phone ?? '').replace(/\D/g, '')
+      return {
+        id: p.id,
+        org: p.org,
+        dept: p.dept,
+        name: p.name,
+        phone,
+        last4: phone.length >= 4 ? phoneLast4(phone) : String(i + 1).padStart(4, '0'),
+        created_at: p.created_at,
+      }
+    })
+}
+
+export const toPerson = (e: DrawEntry): DrawPerson => ({ id: e.id, nameMasked: maskName(e.name), last4: e.last4 })
 export const toDrawWinner = (w: PrizeWinner): DrawWinner => ({ participantId: w.entry_id, order: w.order, nameMasked: w.name_masked, last4: w.last4 })
 
 export function toWinner(p: DrawPerson, order: number, replacementFor?: number): PrizeWinner {
@@ -90,5 +122,5 @@ export function recommendMethod(count: number): DrawMethod {
 export const METHODS: { id: DrawMethod; name: string; fit: string; desc: string }[] = [
   { id: 'lotto', name: '로또 볼 추첨기', fit: `최대 ${LOTTO_MAX}명`, desc: '공이 유리 통 안에서 섞이다가 하나씩 튀어나와요. 오른쪽 명단에 당첨자가 한 줄씩 쌓여요.' },
   { id: 'cards', name: '카드 뒤집기', fit: '10~60명', desc: '카드가 날아와 한 번 섞이고, 한 장씩 뒤집어 이름과 추첨번호를 공개해요.' },
-  { id: 'survival', name: '서바이벌', fit: '수십~수백 명', desc: '응모자 전원이 번호순으로 깔리고 3단계에 걸쳐 탈락자가 꺼져요.' },
+  { id: 'survival', name: '서바이벌', fit: '수십~수백 명', desc: '참석자 전원이 번호순으로 깔리고 3단계에 걸쳐 탈락자가 꺼져요.' },
 ]
