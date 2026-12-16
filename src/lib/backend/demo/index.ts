@@ -23,6 +23,7 @@ import type {
   RoomMember,
   RoomSummary,
   RoomStat,
+  RoomCohost,
   RoomSurvey,
   RosterEntry,
   SurveyAnswer,
@@ -46,6 +47,15 @@ export { DEMO_HOST }
 const HOST_KEY = 'ppr-demo-host-session'
 const GUEST_KEY = 'ppr-demo-guest-session'
 const ROOM_LOG_KEY = 'ppr-demo-room-log'
+/** 데모의 보조 강사 목록(데모에는 강사 계정이 하나라 목록만 보여 준다) */
+const COHOST_KEY = 'ppr-demo-cohosts'
+function readCohosts(): RoomCohost[] {
+  try {
+    return JSON.parse(localStorage.getItem(COHOST_KEY) || '[]') as RoomCohost[]
+  } catch {
+    return []
+  }
+}
 const HOUR = 3600_000
 /** 서버(rooms_before_insert)와 같은 규칙: 열린 강의실 1개, 24시간에 3개까지 */
 const DAILY_ROOM_LIMIT = 3
@@ -587,6 +597,7 @@ export async function signInDemoHost() {
 
 export async function resetDemoData() {
   localStorage.removeItem(ROOM_LOG_KEY)
+  localStorage.removeItem(COHOST_KEY)
   await idb.clearAll()
   ready = null
   await init()
@@ -638,6 +649,7 @@ export function createDemoBackend(): Backend {
           member_count: members.filter((m) => m.room_id === r.id).length,
           ping_count: nodes.filter((n) => n.room_id === r.id && (n.type === 'ping' || n.type === 'poll')).length,
           pong_count: nodes.filter((n) => n.room_id === r.id && (n.type === 'pong' || n.type === 'reply') && !n.is_hidden).length,
+          my_role: 'owner',
         })
       }
       return out.sort((x, y) => (y.started_at ?? y.created_at).localeCompare(x.started_at ?? x.created_at))
@@ -790,6 +802,41 @@ export function createDemoBackend(): Backend {
       }
       return next
     },
+    // ---------- 보조 강사 ----------
+    async isRoomHost(roomId) {
+      await init()
+      const a = await actor()
+      return isHost(roomId, a.userId)
+    },
+    async listCohosts(roomId) {
+      await init()
+      const a = await actor()
+      if (!(await isHost(roomId, a.userId))) return []
+      return readCohosts().filter((c) => c.room_id === roomId)
+    },
+    async addCohost(roomId, email) {
+      await init()
+      const a = await actor()
+      if (!(await isHost(roomId, a.userId))) throw new AppError('not_allowed')
+      const e = email.trim().toLowerCase()
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new AppError('invalid_email')
+      if (e === (readSession()?.email ?? '').toLowerCase()) throw new AppError('cohost_is_owner')
+      const all = readCohosts()
+      const mine = all.filter((c) => c.room_id === roomId)
+      const found = mine.find((c) => c.email === e)
+      if (found) return found
+      if (mine.length >= 5) throw new AppError('cohost_limit')
+      const row: RoomCohost = { room_id: roomId, email: e, added_at: new Date().toISOString() }
+      localStorage.setItem(COHOST_KEY, JSON.stringify([...all, row]))
+      return row
+    },
+    async removeCohost(roomId, email) {
+      await init()
+      const a = await actor()
+      if (!(await isHost(roomId, a.userId))) throw new AppError('not_allowed')
+      localStorage.setItem(COHOST_KEY, JSON.stringify(readCohosts().filter((c) => !(c.room_id === roomId && c.email === email))))
+    },
+
     async lookupRoom(code) {
       await init()
       await actor()

@@ -311,6 +311,15 @@ export interface RoomSummary extends Room {
   member_count: number
   ping_count: number
   pong_count: number
+  /** owner: 내가 만든 강의, cohost: 보조 강사로 지정된 강의 */
+  my_role: 'owner' | 'cohost'
+}
+
+/** 보조 강사: 주강사가 Google 이메일로 지정한다. 그 이메일로 로그인하면 강사와 같은 권한 */
+export interface RoomCohost {
+  room_id: string
+  email: string
+  added_at: string
 }
 
 /** 관리자 통계: 강의실 하나의 개설·참여 기록. 강의실이 지워져도 남는다. */

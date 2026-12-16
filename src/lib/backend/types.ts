@@ -23,6 +23,7 @@ import type {
   RoomMember,
   RoomSummary,
   RoomStat,
+  RoomCohost,
   RoomSurvey,
   RosterEntry,
   SurveyAnswer,
@@ -104,6 +105,14 @@ export interface Backend {
   extendRoom(roomId: string, hours: number): Promise<Room>
   closeRoom(roomId: string): Promise<Room>
   lookupRoom(code: string): Promise<RoomLookup | null>
+
+  // ---------- 보조 강사 ----------
+  /** 지금 로그인한 사람이 이 강의의 강사(주강사 또는 보조 강사)인지 */
+  isRoomHost(roomId: string): Promise<boolean>
+  listCohosts(roomId: string): Promise<RoomCohost[]>
+  /** 주강사만. Google 이메일 */
+  addCohost(roomId: string, email: string): Promise<RoomCohost>
+  removeCohost(roomId: string, email: string): Promise<void>
 
   // ---------- 입장·참석자 ----------
   joinRoom(code: string, nickname: string): Promise<{ roomId: string }>

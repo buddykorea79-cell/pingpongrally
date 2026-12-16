@@ -78,7 +78,12 @@ Deno.serve(async (req) => {
     .maybeSingle()
   if (!s) return json({ error: 'survey_not_found' }, 404)
   const { data: room } = await admin.from('rooms').select('id, host_id, title').eq('id', s.room_id).maybeSingle()
-  if (!room || room.host_id !== who.user.id) return json({ error: 'not_allowed' }, 403)
+  if (!room) return json({ error: 'not_allowed' }, 403)
+  // 주강사·보조 강사 모두 보낼 수 있다(판단은 DB 의 is_room_host 가 한다).
+  if (room.host_id !== who.user.id) {
+    const { data: isHost } = await user.rpc('is_room_host', { p_room: room.id })
+    if (isHost !== true) return json({ error: 'not_allowed' }, 403)
+  }
   if (s.status !== 'open' || !s.link_until || new Date(s.link_until).getTime() <= Date.now()) return json({ error: 'survey_link_closed' }, 409)
 
   const message = (body.message ?? '').trim()

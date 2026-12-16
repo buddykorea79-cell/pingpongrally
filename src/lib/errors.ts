@@ -3,6 +3,9 @@ const CAPTCHA_FAILED =
 
 const MESSAGES: Record<string, string> = {
   room_not_found: '입장 코드를 찾을 수 없어요. 진행 중인 강의인지 확인해 주세요.',
+  cohost_limit: '보조 강사는 강의마다 5명까지 지정할 수 있어요.',
+  cohost_is_owner: '내 이메일은 보조 강사로 지정할 필요가 없어요.',
+  invalid_email: '이메일 주소를 확인해 주세요.',
   room_limit: '강의는 한 번에 1개만 열 수 있어요. 지금 강의를 종료하거나(준비 중이면 삭제) 새로 만들어 주세요.',
   rooms_one_open_per_host: '강의는 한 번에 1개만 열 수 있어요. 지금 강의를 종료하거나(준비 중이면 삭제) 새로 만들어 주세요.',
   room_daily_limit: '강의는 24시간에 3개까지 만들 수 있어요. 내일 다시 시도해 주세요.',

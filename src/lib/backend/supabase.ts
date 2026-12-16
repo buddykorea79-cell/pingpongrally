@@ -19,6 +19,7 @@ import type {
   RoomMember,
   RoomSummary,
   RoomStat,
+  RoomCohost,
   RoomSurvey,
   RosterEntry,
   SurveyAnswer,
@@ -108,12 +109,14 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
 
     // ---------- 강의실 ----------
     async listMyRooms() {
-      const rows = check(await sb.rpc('my_rooms')) as { room: Room; member_count: number; ping_count: number; pong_count: number }[]
+      const rows = check(await sb.rpc('my_rooms')) as { room: Room; member_count: number; ping_count: number; pong_count: number; role?: string }[]
       return rows.map<RoomSummary>((r) => ({
         ...r.room,
         member_count: Number(r.member_count),
         ping_count: Number(r.ping_count),
         pong_count: Number(r.pong_count),
+        // 보조 강사 SQL 을 실행하기 전 DB 에는 role 이 없다(모두 내 강의)
+        my_role: r.role === 'cohost' ? 'cohost' : 'owner',
       }))
     },
     async createRoom(input: CreateRoomInput) {
@@ -153,6 +156,28 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
     },
     async lookupRoom(code) {
       return (check(await sb.rpc('room_lookup', { p_code: code })) as RoomLookup | null) ?? null
+    },
+
+    // ---------- 보조 강사 ----------
+    async isRoomHost(roomId) {
+      const { data, error } = await sb.rpc('is_room_host', { p_room: roomId })
+      return !error && data === true
+    },
+    async listCohosts(roomId) {
+      return check(await sb.from('room_cohosts').select('*').eq('room_id', roomId).order('added_at')) as RoomCohost[]
+    },
+    async addCohost(roomId, email) {
+      const e = email.trim().toLowerCase()
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new AppError('invalid_email')
+      const res = await sb.from('room_cohosts').insert({ room_id: roomId, email: e }).select().single()
+      // 이미 지정된 이메일이면 그대로 둔다
+      if (res.error && (res.error as { code?: string }).code === '23505') {
+        return check(await sb.from('room_cohosts').select('*').eq('room_id', roomId).eq('email', e).single()) as RoomCohost
+      }
+      return check(res) as RoomCohost
+    },
+    async removeCohost(roomId, email) {
+      check(await sb.from('room_cohosts').delete().eq('room_id', roomId).eq('email', email))
     },
 
     // ---------- 입장·참석자 ----------

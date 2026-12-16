@@ -299,3 +299,32 @@ export function useDocumentTitle(title: string | null | undefined) {
     }
   }, [title])
 }
+
+export type HostAccess = 'checking' | 'owner' | 'cohost' | 'none'
+
+/**
+ * 이 강의에서 나의 강사 권한. 주강사(owner)는 바로 알고, 아니면 보조 강사인지 서버에 한 번 묻는다.
+ * 실제 권한은 서버(RLS)가 막고, 이 값은 화면을 고르는 데만 쓴다.
+ */
+export function useHostAccess(room: Pick<Room, 'id' | 'host_id'> | null | undefined, session: Session | null): HostAccess {
+  const roomId = room?.id
+  const isOwner = !!room && !!session && room.host_id === session.userId
+  const [checked, setChecked] = useState<{ key: string; cohost: boolean } | null>(null)
+  const key = roomId && session ? `${roomId}:${session.userId}` : ''
+  useEffect(() => {
+    if (!key || isOwner || !roomId || session?.isAnonymous) return
+    let alive = true
+    backend
+      .isRoomHost(roomId)
+      .then((v) => alive && setChecked({ key, cohost: v }))
+      .catch(() => alive && setChecked({ key, cohost: false }))
+    return () => {
+      alive = false
+    }
+  }, [key, isOwner, roomId, session?.isAnonymous])
+  if (!room || !session) return 'checking'
+  if (isOwner) return 'owner'
+  if (session.isAnonymous) return 'none'
+  if (checked?.key !== key) return 'checking'
+  return checked.cohost ? 'cohost' : 'none'
+}
