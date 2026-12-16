@@ -58,6 +58,8 @@ returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   new.email := lower(btrim(new.email));
   new.added_at := now();
+  -- 동시에 여러 명을 추가해도 5명을 넘지 않게 강의실 단위로 줄 세운다
+  perform pg_advisory_xact_lock(hashtextextended('cohost:' || new.room_id::text, 0));
   if (select count(*) from public.room_cohosts where room_id = new.room_id) >= 5 then
     raise exception 'cohost_limit' using errcode = '54000';
   end if;
@@ -308,7 +310,7 @@ create function public.my_rooms()
 returns table (room jsonb, member_count bigint, ping_count bigint, pong_count bigint, role text)
 language sql stable security invoker set search_path = '' as $$
   select to_jsonb(r),
-         (select count(*) from public.room_members m where m.room_id = r.id),
+         (select count(*) from public.room_members m where m.room_id = r.id and not m.is_host),
          (select count(*) from public.nodes n where n.room_id = r.id and n.type in ('ping', 'poll')),
          (select count(*) from public.nodes n where n.room_id = r.id and n.type in ('pong', 'reply') and not n.is_hidden),
          case when r.host_id = (select auth.uid()) then 'owner' else 'cohost' end
