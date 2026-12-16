@@ -25,7 +25,7 @@ import type { RallyNode, ReactionCounts, ReactionKind, Room, RoomSurvey } from '
 import { addToMyTemplates, templateFromNode } from '@/lib/templates'
 import { useReactions } from '@/lib/reactions'
 import { clipboardFiles } from '@/components/rally/Composer'
-import { roomPhase, useDocumentTitle, useNow, useRoomState, useSession } from '@/lib/hooks'
+import { roomPhase, useDocumentTitle, useNow, useHostAccess, useRoomState, useSession } from '@/lib/hooks'
 import { indexRally, pingLabel, rallyCount } from '@/lib/rally'
 import { errorMessage } from '@/lib/errors'
 import { cn, timeAgo } from '@/lib/utils'
@@ -51,6 +51,7 @@ export default function Control() {
   const confirm = useConfirm()
   const state = useRoomState(id)
   const { room, nodes, members, surveys } = state
+  const access = useHostAccess(room, session)
   const now = useNow(15_000)
   useDocumentTitle(room ? `진행 · ${room.title}` : '진행')
 
@@ -141,7 +142,8 @@ export default function Control() {
       </HostShell>
     )
   }
-  if (session && room.host_id !== session.userId) {
+  if (session && access === 'checking') return <HostShell wide bare><BallLoader className="min-h-[70dvh]" label="진행 화면을 여는 중" /></HostShell>
+  if (session && access === 'none') {
     return (
       <HostShell>
         <EmptyState icon={<Lock />} title="다른 강사의 강의예요" />

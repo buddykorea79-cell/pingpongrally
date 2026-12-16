@@ -23,7 +23,7 @@ import {
 } from 'lucide-react'
 import { backend } from '@/lib/backend'
 import type { RallyNode, RoomMember, RoomNotice, RoomSurvey } from '@/lib/types'
-import { roomPhase, toggleTheme, useDocumentTitle, useNow, useRoomState, useSession } from '@/lib/hooks'
+import { roomPhase, toggleTheme, useDocumentTitle, useNow, useHostAccess, useRoomState, useSession } from '@/lib/hooks'
 import { indexRally, pingLabel, rallyCount } from '@/lib/rally'
 import { cn, formatRemaining } from '@/lib/utils'
 import type { RallyIndex } from '@/lib/rally'
@@ -70,7 +70,9 @@ export default function Rally() {
       .catch(() => setMemberChecked(true))
   }, [session, sessionLoading, roomId, nav])
 
-  const isHost = !!room && !!session && room.host_id === session.userId
+  // 주강사·보조 강사 모두 강사로 본다
+  const access = useHostAccess(room, session)
+  const isHost = access === 'owner' || access === 'cohost'
 
   // ---------- 참석자 등록 안내: 등록 폼이 열려 있고 아직 등록하지 않았으면 한 줄로 알려 준다 ----------
   const regOpen = room?.registration === 'open' && !isHost && !!me
@@ -97,9 +99,9 @@ export default function Rally() {
   }, [regOpen, regPrompt, roomId])
 
   useEffect(() => {
-    if (!memberChecked || me || isHost || state.status !== 'ready' || !room) return
+    if (!memberChecked || me || isHost || access === 'checking' || state.status !== 'ready' || !room) return
     if (room.code && roomPhase(room) === 'live') nav(`/j/${room.code}`, { replace: true })
-  }, [memberChecked, me, isHost, state.status, room, nav])
+  }, [memberChecked, me, isHost, access, state.status, room, nav])
 
   // ---------- 트리 정리 ----------
   const idx = useMemo(() => indexRally(nodes), [nodes])
@@ -277,7 +279,7 @@ export default function Rally() {
       </div>
     )
   }
-  if (state.status === 'not_found' || !room || (memberChecked && !me && !isHost && phase !== 'live')) {
+  if (state.status === 'not_found' || !room || (memberChecked && !me && !isHost && access !== 'checking' && phase !== 'live')) {
     return (
       <div className="flex min-h-dvh items-center justify-center px-6">
         <EmptyState

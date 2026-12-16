@@ -32,7 +32,9 @@ export default function Dashboard() {
   }, [])
 
   // 강사 1명은 열린(준비·진행) 강의를 1개만 가진다.
-  const current = useMemo(() => (rooms ?? []).find((r) => roomPhase(r, now) !== 'ended') ?? null, [rooms, now])
+  const current = useMemo(() => (rooms ?? []).find((r) => r.my_role === 'owner' && roomPhase(r, now) !== 'ended') ?? null, [rooms, now])
+  // 보조 강사로 지정된 강의(준비·진행 중). 내 강의 1개 제한과는 따로 센다.
+  const assisting = useMemo(() => (rooms ?? []).filter((r) => r.my_role === 'cohost' && roomPhase(r, now) !== 'ended'), [rooms, now])
   const past = useMemo(() => (rooms ?? []).filter((r) => roomPhase(r, now) === 'ended'), [rooms, now])
 
   const remove = async (r: RoomSummary) => {
@@ -80,6 +82,17 @@ export default function Dashboard() {
             )}
           </section>
 
+          {assisting.length > 0 && (
+            <section>
+              <p className="eyebrow mb-3">보조 강사로 함께하는 강의 {assisting.length}</p>
+              <div className="space-y-3">
+                {assisting.map((r) => (
+                  <CurrentRoomCard key={r.id} room={r} now={now} />
+                ))}
+              </div>
+            </section>
+          )}
+
           {past.length > 0 && (
             <section>
               <p className="eyebrow mb-3">지난 강의 {past.length}</p>
@@ -97,7 +110,7 @@ export default function Dashboard() {
   )
 }
 
-function CurrentRoomCard({ room, now, onDelete }: { room: RoomSummary; now: number; onDelete: () => void }) {
+function CurrentRoomCard({ room, now, onDelete }: { room: RoomSummary; now: number; onDelete?: () => void }) {
   const live = roomPhase(room, now) === 'live'
   const left = live ? new Date(room.expires_at!).getTime() - now : 0
   return (
@@ -144,7 +157,8 @@ function CurrentRoomCard({ room, now, onDelete }: { room: RoomSummary; now: numb
             발표 화면
           </ButtonLink>
         )}
-        {!live && (
+        {room.my_role === 'cohost' && <span className="ml-auto text-[12.5px] text-fg-3">보조 강사</span>}
+        {!live && onDelete && (
           <Button size="sm" variant="ghost" className="ml-auto text-fg-3 hover:text-danger" icon={<Trash2 className="size-4 stroke-[1.5]" />} onClick={onDelete}>
             삭제
           </Button>
@@ -164,6 +178,7 @@ function EndedRoomRow({ room, now }: { room: RoomSummary; now: number }) {
           {room.title}
         </Link>
         <p className="mt-0.5 text-[12.5px] text-fg-3">
+          {room.my_role === 'cohost' && '보조 강사 · '}
           {room.member_count}명 · 퐁·리플 {room.pong_count} · {contentLeft > 0 ? `글·파일 ${formatRemaining(contentLeft)} 뒤 삭제` : '글·파일 삭제됨'}
         </p>
       </div>

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { ArrowUpRight, BookmarkPlus, ChevronDown, ClipboardList, Copy, Gift, FileJson, FileUp, LibraryBig, Lock, MoreHorizontal, Pencil, Plus, Trash2, Type, X } from 'lucide-react'
+import { ArrowUpRight, BookmarkPlus, ChevronDown, ClipboardList, Copy, Gift, FileJson, FileUp, LibraryBig, Lock, MoreHorizontal, Pencil, Plus, Trash2, Type, UserPlus, Users, X } from 'lucide-react'
 import { backend } from '@/lib/backend'
-import type { PingSet, RallyNode, Room, SurveyTemplate } from '@/lib/types'
-import { roomPhase, useDocumentTitle, useNow, useRoomState, useSession } from '@/lib/hooks'
+import type { PingSet, RallyNode, Room, RoomCohost, SurveyTemplate } from '@/lib/types'
+import { roomPhase, useDocumentTitle, useNow, useHostAccess, useRoomState, useSession } from '@/lib/hooks'
 import { errorMessage } from '@/lib/errors'
 import { cn, safeFileName } from '@/lib/utils'
 import { downloadText, pingSetFromNodes } from '@/lib/export/rally'
@@ -30,6 +30,7 @@ export default function Manage() {
   const loc = useLocation()
   const state = useRoomState(id)
   const { room, nodes, surveys } = state
+  const access = useHostAccess(room, session)
   const now = useNow(30_000)
   useDocumentTitle(room ? `관리 · ${room.title}` : '관리')
 
@@ -53,7 +54,9 @@ export default function Manage() {
     )
   }
   if (!room || state.status !== 'ready') return <HostShell><EmptyState title="강의를 찾을 수 없어요" /></HostShell>
-  if (session && room.host_id !== session.userId) return <HostShell><EmptyState icon={<Lock />} title="다른 강사의 강의예요" /></HostShell>
+  if (session && access === 'checking') return <HostShell wide bare><BallLoader className="min-h-[70dvh]" /></HostShell>
+  if (session && access === 'none') return <HostShell><EmptyState icon={<Lock />} title="다른 강사의 강의예요" /></HostShell>
+  const isOwner = access === 'owner'
 
   const here = `/host/rooms/${room.id}/manage`
   return (
@@ -62,7 +65,10 @@ export default function Manage() {
       <div className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
         <div className="grid items-start gap-5 lg:grid-cols-2">
           <div className="space-y-5">
-            <RoomInfoCard room={room} onChange={state.setRoom} />
+            <RoomInfoCard room={room} onChange={state.setRoom} canDelete={isOwner} />
+            <div id="cohosts" className="scroll-mt-24">
+              <CohostCard room={room} isOwner={isOwner} />
+            </div>
             <div id="registration" className="scroll-mt-24">
               <RegistrationCard room={room} onChange={state.setRoom} />
             </div>
@@ -136,7 +142,98 @@ function PrizeCard({ room, onChange }: { room: Room; onChange: (r: Room) => void
 }
 
 // ---------------------------------------------------------------------------
-function RoomInfoCard({ room, onChange }: { room: Room; onChange: (r: Room) => void }) {
+/**
+ * 보조 강사: 주강사가 Google 이메일을 적어 두면, 그 이메일로 로그인한 사람이 이 강의에서 같은 권한을 갖는다.
+ * 보조 강사에게는 목록만 보이고, 추가·해제는 주강사만.
+ */
+function CohostCard({ room, isOwner }: { room: Room; isOwner: boolean }) {
+  const toast = useToast()
+  const confirm = useConfirm()
+  const [list, setList] = useState<RoomCohost[] | null>(null)
+  const [email, setEmail] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    backend
+      .listCohosts(room.id)
+      .then(setList)
+      .catch(() => setList([]))
+  }, [room.id])
+
+  async function add() {
+    const e = email.trim()
+    if (!e) return
+    setBusy(true)
+    try {
+      const row = await backend.addCohost(room.id, e)
+      setList((l) => [...(l ?? []).filter((x) => x.email !== row.email), row])
+      setEmail('')
+      toast.show(`${row.email} 님을 보조 강사로 지정했어요.`)
+    } catch (err) {
+      toast.show(errorMessage(err), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function remove(c: RoomCohost) {
+    const ok = await confirm({
+      title: `${c.email} 님을 보조 강사에서 뺄까요?`,
+      description: '바로 이 강의의 진행·관리 화면에 들어올 수 없게 돼요.',
+      confirmText: '빼기',
+      tone: 'danger',
+    })
+    if (!ok) return
+    try {
+      await backend.removeCohost(room.id, c.email)
+      setList((l) => (l ?? []).filter((x) => x.email !== c.email))
+    } catch (err) {
+      toast.show(errorMessage(err), 'danger')
+    }
+  }
+
+  return (
+    <PanelCard title="보조 강사" icon={<Users />}>
+      <p className="text-[13px] leading-relaxed text-fg-3">
+        보조 강사의 Google 이메일을 적어 두면, 그 사람이 같은 이메일의 Google 계정으로 로그인했을 때 [내 강의]에 이 강의가 보이고 강사와 같은 권한으로 진행할 수 있어요.
+        강의 삭제와 보조 강사 지정은 강의를 만든 강사만 할 수 있어요.
+      </p>
+      {isOwner && (
+        <form
+          className="mt-4 flex gap-2"
+          onSubmit={(ev) => {
+            ev.preventDefault()
+            void add()
+          }}
+        >
+          <div className="min-w-0 flex-1">
+            <Input type="email" inputMode="email" autoComplete="off" placeholder="assistant@gmail.com" value={email} maxLength={254} onChange={(ev) => setEmail(ev.target.value)} aria-label="보조 강사 Google 이메일" />
+          </div>
+          <Button type="submit" variant="secondary" icon={<UserPlus className="size-4 stroke-[1.5]" />} disabled={!email.trim()} loading={busy}>
+            지정
+          </Button>
+        </form>
+      )}
+      {list === null ? null : list.length === 0 ? (
+        <p className="mt-3 text-[13px] text-fg-3">지정한 보조 강사가 없어요.</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-line rounded-lg ring-1 ring-inset ring-line">
+          {list.map((c) => (
+            <li key={c.email} className="flex items-center gap-2 px-3.5 py-2.5 text-[13.5px]">
+              <span className="min-w-0 flex-1 truncate">{c.email}</span>
+              {isOwner && (
+                <IconButton label={`${c.email} 빼기`} size="sm" variant="ghost" onClick={() => void remove(c)}>
+                  <X />
+                </IconButton>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </PanelCard>
+  )
+}
+
+// ---------------------------------------------------------------------------
+function RoomInfoCard({ room, onChange, canDelete }: { room: Room; onChange: (r: Room) => void; canDelete: boolean }) {
   const toast = useToast()
   const confirm = useConfirm()
   const nav = useNavigate()
@@ -175,7 +272,7 @@ function RoomInfoCard({ room, onChange }: { room: Room; onChange: (r: Room) => v
         </Button>
       </form>
       <p className="mt-2 text-xs text-fg-3">교육생 화면, 등록 폼, 동의 문안에 그대로 보여요.</p>
-      {phase === 'draft' && (
+      {phase === 'draft' && canDelete && (
         <button
           onClick={async () => {
             const ok = await confirm({
